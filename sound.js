@@ -1,0 +1,35 @@
+// Sound for the run. One file holds every sound; sfx.json says where each one sits.
+// Each event type has its own default; e.p.snd overrides it ('' = silent) and e.p.vol is 0.4, 1 or 1.6.
+const SFX = {
+  siren: ['Siren', 1, .5], drive: ['Car, racing', 1, .8], calm: ['Car, cruising', 1, .7], garage: ['Garage hum', 1, .6], street: ['Street at night', 1, .7], voices: ['Argument behind a door', 1, .75], crowd: ['Hostile crowd', 1, .8], score: ['Tension score', 1, .7], steps: ['Footsteps', 1, .6],
+  cardoor: ['Car door', 0, .9], poddoor: ['Pod door', 0, 1], radio: ['Radio call', 0, .8], ping: ['Tablet chime', 0, .5], lamp: ['Lamp clunk', 0, .6]
+};
+const Sound = (() => {
+  let ctx, out, buf, map, state = 'none', muted = false, last = null, spatial = false, listen = null; const loops = {}, recent = {};
+  const q = Math.SQRT1_2, w = (u, v, y) => [4.85 - q * u + q * v, y, -4.85 - q * u - q * v];
+  const AZ = { N: 0, NE: 45, E: 90, SE: 135, S: 180, D: 225, W: 270, NW: 315 };
+  // Marks where each visitor event starts from, so getting in and out of the car can be told from staying put.
+  const prep = abs => { let pl = 'out'; for (const e of abs) if (e.tr === 'visitors') { e.prev = pl; pl = e.p.place; } return abs; };
+  function auto(e) { const n = e.name.toLowerCase(), l = e.p.look;
+    if (e.tr === 'visitors') return !e.p.place || e.prev === e.p.place ? '' : e.p.place === 'car' || e.prev === 'car' ? 'cardoor' : 'steps';
+    if (e.tr === 'doors') return 'poddoor'; if (e.tr === 'radio') return 'radio'; if (e.tr === 'tablets') return 'ping';
+    if (e.tr === 'projection') return l === 'crowd' ? 'crowd' : l === 'door' || l === 'window' ? 'voices' : '';
+    if (e.tr === 'light') return l === 'siren' ? 'siren' : l === 'interior' ? '' : 'lamp';
+    if (/garage/.test(n)) return 'garage'; if (/crowd|score at/.test(n)) return 'score'; if (/comes down|quiet|calm/.test(n)) return 'calm'; if (/engine|siren|car|drive/.test(n)) return 'drive'; if (/street|voices|city/.test(n)) return 'street'; return 'score'; }
+  const pick = e => e.p.snd === undefined || e.p.snd === 'auto' ? auto(e) : e.p.snd;
+  function where(e, id) { if (e.tr === 'projection') { let x = 0, z = 0; for (const k of e.p.walls || []) { x += Math.sin(AZ[k] * Math.PI / 180); z -= Math.cos(AZ[k] * Math.PI / 180); } const l = Math.hypot(x, z) || 1; return id === 'crowd' ? w(0, -5.4, 1.5) : [4 + x / l * 3.8, 1.5, -4 + z / l * 3.8]; } if (id === 'siren') return w(.4, -1.5, 1.7); if (id === 'poddoor') return w(0, -5.8, 1.4); if (id === 'lamp') return w(0, -1.5, 3); if (id === 'steps') return w(0, -4.6, .2); if (id === 'cardoor') return w(1.1, 0, 1); return null; }
+  function load(a, m) { map = m; load.raw = a; return state = 'ready'; }
+  // Browsers only allow sound after a tap, so this runs from the Play button.
+  async function unlock() { if (state !== 'ready') return; if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)(); const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -10; lim.ratio.value = 8; out = ctx.createGain(); out.gain.value = muted ? 0 : .9; out.connect(lim).connect(ctx.destination); ctx.decodeAudioData(load.raw).then(b => buf = b, () => state = 'missing'); } if (ctx.state === 'suspended') ctx.resume(); }
+  function chain(gain, pos) { const g = ctx.createGain(); g.gain.value = gain; if (spatial && pos) { const p = ctx.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 2; p.rolloffFactor = .8; p.positionX.value = pos[0]; p.positionY.value = pos[1]; p.positionZ.value = pos[2]; g.connect(p).connect(out); return [g, p]; } g.connect(out); return [g, null]; }
+  function shot(id, vol = 1, pos, delay = 0) { if (!buf || !map[id]) return; const now = ctx.currentTime; if (recent[id] > now - .5) return; recent[id] = now; const s = ctx.createBufferSource(); s.buffer = buf; const [g] = chain(SFX[id][2] * vol, pos); s.connect(g); s.start(now + delay, map[id][0], Math.min(map[id][1], SFX[id][1] ? 4 : 9)); return s; }
+  function loop(id, vol, pos) { const now = ctx.currentTime; let l = loops[id]; if (vol > 0 && !l) { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.loopStart = map[id][0]; s.loopEnd = map[id][0] + map[id][1]; const [g, p] = chain(0, pos); s.connect(g); s.start(now, map[id][0]); l = loops[id] = { s, g, p }; } if (!l) return; if (vol > 0) { l.g.gain.setTargetAtTime(SFX[id][2] * vol, now, .25); if (l.p && pos) { l.p.positionX.value = pos[0]; l.p.positionY.value = pos[1]; l.p.positionZ.value = pos[2]; } } else { l.g.gain.setTargetAtTime(0, now, .12); l.s.stop(now + .8); delete loops[id]; } }
+  function tick(A, t, playing, speed) { if (!ctx || !buf) { last = t; return; } const want = {}, d = last === null ? 0 : t - last, run = playing && d > 0 && d < speed * .4 + .2;
+    if (playing) for (const e of A.abs) { const id = pick(e); if (!id || !SFX[id] || !map[id]) continue; const v = e.p.vol || 1, end = e.start + e.dur, pos = where(e, id);
+      if (SFX[id][1]) { if (e.start <= t && t < (id === 'steps' ? Math.min(end, e.start + 9) : end)) { const k = Math.min(1, (t - e.start) / Math.min(1.5 * speed, e.dur / 3), (end - t) / Math.min(1.5 * speed, e.dur / 3)); if (!want[id] || want[id][0] < v * k) want[id] = [Math.max(.02, v * k), pos]; } }
+      else if (run && speed <= 10) { const at = e.start + (id === 'cardoor' && e.p.place === 'car' ? Math.min(4, e.dur / 2) : 0), hit = x => x > last && x <= t || (x === 0 && last === 0); if (hit(at) || (e.tr === 'doors' && hit(end - 1))) shot(id, v, pos); } }
+    for (const id in SFX) if (SFX[id][1]) loop(id, want[id] ? want[id][0] : 0, want[id] && want[id][1]); last = t; }
+  function setMuted(m) { muted = m; if (out) out.gain.setTargetAtTime(m ? 0 : .9, ctx.currentTime, .05); }
+  function hear(p, f) { if (!ctx) return; const l = ctx.listener; if (l.positionX) { l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z; l.forwardX.value = f.x; l.forwardY.value = f.y; l.forwardZ.value = f.z; l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0; } else { l.setPosition(p.x, p.y, p.z); l.setOrientation(f.x, f.y, f.z, 0, 1, 0); } }
+  return { load, unlock, tick, prep, auto, pick, setMuted, hear, preview: async id => { await unlock(); for (let i = 0; i < 40 && !buf; i++) await new Promise(r => setTimeout(r, 50)); shot(id, 1, null); }, set spatial(v) { spatial = v; }, get state() { return state; }, get muted() { return muted; }, get debug() { return { ctx: ctx?.state, buf: buf?.duration, loops: Object.keys(loops), recent: { ...recent } }; } };
+})();

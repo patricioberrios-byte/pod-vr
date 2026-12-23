@@ -1,0 +1,12 @@
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}html,body{height:100%}[hidden]{display:none!important}
+body{margin:0;background:#13232d;color:#eaf1f5;font:400 17px/1.45 Outfit,system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}button{min-height:48px;padding:0 18px;border:0;border-radius:10px;background:#28404e;cursor:pointer;white-space:nowrap}button.p{background:#6a4bcb;color:#fff;font-weight:500}button:disabled{opacity:.45;cursor:default}button.on{background:#fff;color:#10222f}
+:focus-visible{outline:2px solid #b7a4ff;outline-offset:2px}
+#app{height:100%;display:grid;grid-template-rows:1fr auto}#stage{position:relative;overflow:hidden;min-height:0}#stage canvas{display:block;width:100%!important;height:100%!important;touch-action:none}
+#views{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap}#views button{min-height:40px;padding:0 13px;font-size:15px}
+#cap{position:absolute;left:12px;right:12px;bottom:14px;text-align:center;pointer-events:none}#cap span{display:inline-block;background:#0c161de0;border-radius:10px;padding:7px 14px}
+#bar{display:flex;gap:10px;align-items:center;padding:10px 14px;flex-wrap:wrap;background:#0d1a22}#bar input{flex:1 1 160px;accent-color:#b7a4ff;height:40px;min-width:120px}#now{font-variant-numeric:tabular-nums;min-width:8.5em}#msg{flex-basis:100%;margin:0;color:#a9bcc7;font-size:15px}
+</style>
+<div id="app"><div id="stage"><div id="views"><button data-v="over" class="on">Overview</button><button data-v="car">From the car</button><button data-v="team">With the team</button></div><div id="cap"></div></div>
+<div id="bar"><button class="p" id="enter" disabled>Enter VR</button><button id="play">Play</button><button id="toEdit">Timeline</button><span id="now"></span><input type="range" id="seek" min="0" max="1200" step="1" value="0" aria-label="Time in the run"><p id="msg"></p></div></div>

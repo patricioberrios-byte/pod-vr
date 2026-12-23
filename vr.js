@@ -1,0 +1,101 @@
+{
+const $ = id => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), mm = s => { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const q = Math.SQRT1_2, V3 = THREE.Vector3, SEATS = ['Driver', 'Front passenger', 'Back left', 'Back right'];
+let A = null, P = [], t = 0, playing = false, speed = 1, rig, R, cam;
+
+// ---- the run
+function calc(d) { let x = 0; const st = {}; P = d.phases.map(p => { st[p.id] = x; x += p.dur; return { ...p, start: st[p.id] }; }); A = { total: x, abs: d.events.filter(e => e.ph in st).map(e => ({ ...e, p: e.p || {}, start: st[e.ph] + e.at })).sort((a, b) => a.start - b.start) }; Sound.prep(A.abs); }
+const phase = () => [...P].reverse().find(p => p.start <= t) || P[0];
+function seek(x) { t = clamp(x, 0, A.total); jump = true; push(); }
+function push() { used = new Set(); Stage.update(A, t, playing, speed); rest(); $('now').textContent = mm(t) + '  ' + phase().name; $('seek').value = t; $('play').textContent = playing ? 'Pause' : 'Play'; const c = caption(); if ($('cap').dataset.c !== c) { $('cap').dataset.c = c; $('cap').textContent = ''; if (c) { const s = document.createElement('span'); s.textContent = c; $('cap').append(s); } } }
+const caption = () => { const e = A.abs.filter(e => e.tr === 'radio' && e.start <= t && t < e.start + Math.max(e.dur, 4)).pop(); return e ? 'Radio: ' + e.name : ''; };
+const toggle = () => { playing = !playing; if (playing) Sound.unlock(); if (playing && t >= A.total - .1) seek(0); push(); };
+const hop = d => { const s = P.map(p => p.start); seek(d > 0 ? s.find(x => x > t + .5) ?? A.total : s.filter(x => x < t - 2).pop() ?? 0); };
+
+// Someone changed the timeline: keep playing from the same moment with the new version.
+let rv = 0; function fresh(d) { if (!d.phases?.length) return; calc(d); rv++; t = Math.min(t, A.total); $('seek').max = A.total; push(); }
+const vids = new Map(); let used = new Set();
+Stage.video = (e, now) => { const id = e.p.vid; if (!id) return null; used.add(id); let v = vids.get(id); if (!v) { v = {}; vids.set(id, v); Remote.video(id).then(u => { const el = document.createElement('video'); el.muted = el.loop = el.playsInline = true; el.src = u; el.addEventListener('loadedmetadata', () => v.asp = el.videoHeight / el.videoWidth || .5625); const x = new THREE.VideoTexture(el); x.minFilter = THREE.LinearFilter; x.generateMipmaps = false; for (const n of ['loadeddata', 'seeked']) el.addEventListener(n, () => { x.needsUpdate = true; Stage.touch(); }); v.el = el; v.t2 = x; }).catch(() => setTimeout(() => vids.delete(id), 5000)); } const el = v.el; if (!el || el.readyState < 2) return null; v.tex = v.t2; v.asp = v.asp || .5625; const D = el.duration || 1, want = (now - e.start) % D; if (playing) { el.playbackRate = Math.min(speed, 16); if (el.paused) el.play().catch(() => { }); if (Math.abs(el.currentTime - want) > .4 * speed + .3) el.currentTime = want; } else { if (!el.paused) el.pause(); if (Math.abs(el.currentTime - want) > .08 && !el.seeking) el.currentTime = want; } return v; };
+const rest = () => { for (const [id, v] of vids) if (v.el && !used.has(id) && !v.el.paused) v.el.pause(); };
+
+function start(d, glb) {
+  Sound.spatial = true; Sound.load(SFXB, SFXM); $('toEdit').onclick = () => goto('edit');
+  calc(d); $('seek').max = A.total;
+  Stage.init($('stage'), glb, e => { if (e) { $('msg').textContent = 'The model didn\u2019t load.'; return; } t = 0; push(); setup(); Remote.onSnapshot(s => { if (s.exists) fresh(s.data()); }); });
+  $('play').onclick = toggle; $('seek').oninput = e => seek(+e.target.value);
+  $('views').onclick = e => { const b = e.target.closest('button'); if (!b) return; for (const x of $('views').children) x.classList.toggle('on', x === b); Stage.setView(b.dataset.v); };
+}
+
+// ---- VR
+let seat = 0, follow = true, tall = 0, capsOn = true, jump = false, fade = 0, fadeTo = null, place = '', aim = null, hover = null, inVR = false;
+let panel, pc, cap, cc, black, mark, lines = [];
+const eyeOf = i => { const [u, v] = Stage.SEAT[i]; return Stage.w(u, i < 2 ? .1 : v - .02, i < 2 ? 1.18 : 1.2); };
+function board(w, h, W, H) { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = new THREE.CanvasTexture(c); x.encoding = THREE.sRGBEncoding; x.generateMipmaps = false; x.minFilter = THREE.LinearFilter; const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: x, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false })); m.renderOrder = 50; m.userData = { g: c.getContext('2d'), x, W, H, key: '' }; return m; }
+function setup() {
+  R = Stage.R; cam = Stage.cam; const sc = Stage.scene; rig = new THREE.Group(); sc.add(rig);
+  panel = board(.72, .5, 1152, 800); panel.visible = false; sc.add(panel); cap = board(.9, .11, 1152, 141); cap.visible = false; sc.add(cap);
+  black = new THREE.Mesh(new THREE.SphereGeometry(.18, 12, 8), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, toneMapped: false })); black.renderOrder = 99; black.visible = false; sc.add(black);
+  mark = new THREE.Mesh(new THREE.RingGeometry(.2, .27, 36), new THREE.MeshBasicMaterial({ color: '#b7a4ff', toneMapped: false, transparent: true, depthWrite: false })); mark.rotation.x = -Math.PI / 2; mark.visible = false; sc.add(mark);
+  for (let i = 0; i < 2; i++) { const c = R.xr.getController(i); c.userData.i = i; rig.add(c); const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(), new V3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: '#cfc3ff', transparent: true, opacity: .8, toneMapped: false })); l.scale.z = 1.5; l.frustumCulled = false; c.add(l); lines.push(l);
+    c.addEventListener('connected', e => { c.userData.src = e.data; c.userData.ok = true; }); c.addEventListener('disconnected', () => { c.userData.src = null; c.userData.ok = false; });
+    c.addEventListener('selectstart', () => { const h = hit(c); if (h) { press(h.id); return; } if (!seated()) aim = c; else showPanel(!panel.visible); });
+    c.addEventListener('selectend', () => { if (aim !== c) return; aim = null; if (mark.visible) { const p = mark.position.clone(); mark.visible = false; follow = false; go2(() => stand(p.x, p.z, null)); } else if (!c.userData.src?.gamepad) showPanel(!panel.visible); }); }
+  R.setAnimationLoop(loop);
+  R.xr.addEventListener('sessionstart', () => { inVR = true; follow = true; place = ''; jump = true; setTimeout(() => showPanel(true), 900); });
+  R.xr.addEventListener('sessionend', () => { inVR = false; panel.visible = cap.visible = black.visible = mark.visible = false; rig.remove(cam); cam.position.set(0, 0, 0); for (const p of Stage.people) p.m.visible = true; Stage.setView(document.querySelector('#views .on').dataset.v); $('enter').textContent = 'Enter VR'; if (Remote.newer) location.reload(); });
+  Remote.onnew = () => { if (!inVR && !playing) location.reload(); };
+  const no = 'Open this page in the browser of your Quest to step inside. Here you can check that it plays.';
+  if (!navigator.xr) { $('msg').textContent = no; return; }
+  navigator.xr.isSessionSupported('immersive-vr').then(ok => { $('enter').disabled = !ok; $('msg').textContent = ok ? 'The blue light flashes during the rides. For the rides, sit on a real chair.' : no; }, () => $('msg').textContent = no);
+  $('enter').onclick = async () => { Sound.unlock(); const s = R.xr.getSession(); if (s) { s.end(); return; } try { const ses = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] }); rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.add(cam); cam.fov = 60; await R.xr.setSession(ses); $('enter').textContent = 'Leave VR'; } catch (e) { $('msg').textContent = 'VR didn\u2019t start: ' + e.message; } };
+}
+const head = () => { const c = R.xr.getCamera(), p = new V3().setFromMatrixPosition(cam.matrixWorld), d = new V3(0, 0, -1).transformDirection(cam.matrixWorld); return { p, yaw: Math.atan2(-d.x, -d.z), d }; };
+const local = () => { const p = cam.position, d = new V3(0, 0, -1).applyQuaternion(cam.quaternion); return { p, yaw: Math.atan2(-d.x, -d.z) }; };
+// Put the wearer's eyes at a spot. yaw null keeps the way they face; y null keeps their own height.
+function put(x, z, yaw, y) { const l = local(); const r = yaw === null ? rig.rotation.y : yaw - l.yaw; rig.rotation.set(0, r, 0); const c = Math.cos(r), s = Math.sin(r); let ey = l.p.y; if (y != null) ey = y; else if (tall) ey = tall; else if (l.p.y < 1.35) ey = 1.65; rig.position.set(x - (l.p.x * c + l.p.z * s), ey - l.p.y, z - (-l.p.x * s + l.p.z * c)); rig.updateMatrixWorld(true); if (panel.visible) setTimeout(() => showPanel(true), 60); }
+const stand = (x, z, yaw) => put(x, z, yaw, null);
+const seated = () => follow && place === 'car';
+const inCar = () => { const s = Stage.people[seat]?.s; return s && s.sit > .5; };
+function sit() { const e = eyeOf(seat); put(e.x, e.z, -Math.PI / 4, e.y); }
+function join() { const s = Stage.people[seat].s, p = Stage.w(s.u, s.v), d = [s.f[0] - s.u, s.f[1] - s.v]; stand(p.x, p.z, Math.atan2(q * d[0] - q * d[1], q * d[0] + q * d[1])); }
+function go2(f) { fadeTo = f; }
+// Follow the chosen person: no gliding, just a short blink when they've arrived somewhere.
+function track() { const s = Stage.people[seat]?.s; if (!s || !follow) return; let now = s.place; if (now === 'walk') now = jump ? 'walk' + Math.floor(t) : place; if (now !== place || jump) { place = now; go2(() => now === 'car' && inCar() ? sit() : join()); } jump = false; }
+
+// ---- panel
+const btns = () => [
+  ['play', playing ? 'Pause' : 'Play', 40, 118, 340, 120, playing], ['prev', 'Previous', 400, 118, 340, 120], ['next', 'Next', 760, 118, 352, 120],
+  ['s1', '1\u00d7', 40, 258, 256, 100, speed === 1], ['s4', '4\u00d7', 312, 258, 256, 100, speed === 4], ['s10', '10\u00d7', 584, 258, 256, 100, speed === 10], ['cap', 'Captions', 856, 258, 120, 100, capsOn], ['snd', 'Sound', 992, 258, 120, 100, !Sound.muted],
+  ...SEATS.map((n, i) => ['p' + i, n, 40 + i * 272, 440, 256, 100, follow && seat === i]),
+  ['free', 'Walk freely', 40, 560, 528, 100, !follow], ['tall', tall ? 'Child\u2019s eyes, 1.40 m' : 'My own height', 584, 560, 528, 100, !!tall],
+  ['close', 'Hide panel', 40, 680, 528, 88], ['exit', 'Leave VR', 584, 680, 528, 88]];
+function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.fill(); }
+function drawPanel() { const u = panel.userData, k = [Math.floor(t), playing, speed, seat, follow, tall, capsOn, Sound.muted, hover, rv, Remote.newer].join(); if (k === u.key) return; u.key = k; const g = u.g; g.clearRect(0, 0, u.W, u.H); g.fillStyle = 'rgba(13,26,34,.95)'; rr(g, 0, 0, u.W, u.H, 40); g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#eaf1f5'; g.font = '600 50px Outfit,system-ui,sans-serif'; g.fillText(phase().name, 44, 64); g.textAlign = 'right'; g.font = '400 44px Outfit,system-ui,sans-serif'; g.fillText(mm(t) + ' of ' + mm(A.total), 1108, 64); g.textAlign = 'left'; g.fillStyle = '#a9bcc7'; g.font = '400 36px Outfit,system-ui,sans-serif'; g.fillText(Remote.newer ? 'New version ready. Leave VR to load it.' : 'Where you sit and stand', 44, 402); g.textAlign = 'center'; for (const [id, n, x, y, w, h, on] of btns()) { g.fillStyle = on ? '#6a4bcb' : '#28404e'; rr(g, x, y, w, h, 20); if (hover === id) { g.fillStyle = 'rgba(255,255,255,.18)'; rr(g, x, y, w, h, 20); } g.fillStyle = '#fff'; g.font = '500 ' + (w < 130 ? 26 : n.length > 12 && w < 300 ? 31 : 38) + 'px Outfit,system-ui,sans-serif'; g.fillText(n, x + w / 2, y + h / 2 + 2); } u.x.needsUpdate = true; }
+function showPanel(v) { panel.visible = v; if (!v) return; const h = head(), f = new V3(-Math.sin(h.yaw), 0, -Math.cos(h.yaw)); panel.position.copy(h.p).addScaledVector(f, seated() ? .62 : .85); panel.position.y -= seated() ? .2 : .28; panel.scale.setScalar(seated() ? .72 : 1); panel.lookAt(h.p); panel.updateMatrixWorld(true); }
+const ray = new THREE.Raycaster();
+function hit(c) { if (!panel.visible || !c.userData.ok) return null; c.updateMatrixWorld(); ray.ray.origin.setFromMatrixPosition(c.matrixWorld); ray.ray.direction.set(0, 0, -1).transformDirection(c.matrixWorld); const h = ray.intersectObject(panel)[0]; if (!h) return null; const x = h.uv.x * 1152, y = (1 - h.uv.y) * 800; return { d: h.distance, id: (btns().find(b => x > b[2] && x < b[2] + b[4] && y > b[3] && y < b[3] + b[5]) || [])[0] || null }; }
+function press(id) { if (!id) return; if (id === 'play') toggle(); else if (id === 'prev') hop(-1); else if (id === 'next') hop(1); else if (/^s\d/.test(id)) { speed = +id.slice(1); push(); } else if (id === 'cap') capsOn = !capsOn; else if (id === 'snd') Sound.setMuted(!Sound.muted); else if (/^p\d/.test(id)) { seat = +id[1]; follow = true; jump = true; } else if (id === 'free') { follow = false; place = ''; if (inCar()) { const p = Stage.w(0, -3.9); go2(() => stand(p.x, p.z, -Math.PI / 4)); } } else if (id === 'tall') { tall = tall ? 0 : 1.4; if (!seated()) go2(() => { const h = head(); stand(h.p.x, h.p.z, null); }); } else if (id === 'close') showPanel(false); else if (id === 'exit') R.xr.getSession()?.end(); }
+
+// ---- pointing at the floor
+const carUV = p => { const dx = p.x - 4.85, dz = p.z + 4.85; return [-q * dx - q * dz, q * dx - q * dz]; };
+function allowed(p) { const [u, v] = carUV(p); if (Math.abs(u) < 1.2 && v > -2.65 && v < 2.5) return false; if (p.x > .35 && p.x < 7.65 && p.z < -.35 && p.z > -7.65 && v > -5.6) return true; return Math.abs(u) < 2.2 && v <= -5.4 && v > -9.5; }
+function floor(c) { c.updateMatrixWorld(); const o = new V3().setFromMatrixPosition(c.matrixWorld), d = new V3(0, 0, -1).transformDirection(c.matrixWorld); if (d.y > -.08) return null; const k = -o.y / d.y; if (k > 9) return null; const p = o.addScaledVector(d, k); return allowed(p) ? p : null; }
+const was = [{}, {}];
+function sticks() { for (let i = 0; i < 2; i++) { const c = R.xr.getController(i), g = c.userData.src?.gamepad, w = was[i]; if (!g) continue; const x = g.axes[2] || 0, y = g.axes[3] || 0, dn = k => !!g.buttons[k]?.pressed; if (dn(4) && !w.a) toggle(); if (dn(5) && !w.b) showPanel(!panel.visible); w.a = dn(4); w.b = dn(5);
+    if (Math.abs(x) > .7 && !w.x) { w.x = 1; const h = head(), a = -Math.sign(x) * Math.PI / 6, p = rig.position.clone().sub(h.p).applyAxisAngle(new V3(0, 1, 0), a).add(h.p); rig.position.set(p.x, rig.position.y, p.z); rig.rotation.y += a; } if (Math.abs(x) < .4) w.x = 0;
+    if (y < -.7 && !w.y && !seated()) { w.y = 1; aim = c; } if (w.y && y > -.4) { w.y = 0; if (aim === c) { aim = null; if (mark.visible) { const p = mark.position.clone(); mark.visible = false; follow = false; go2(() => stand(p.x, p.z, null)); } } } } }
+
+let last = 0, capP = new V3();
+function vrFrame(dt) {
+  sticks(); track(); fade = clamp(fade + (fadeTo ? dt : -dt) * 6, 0, 1); if (fadeTo && fade >= 1) { const f = fadeTo; fadeTo = null; f(); }
+  const h = head(); black.visible = fade > .01; black.material.opacity = fade; black.position.copy(h.p);
+  hover = null; for (let i = 0; i < 2; i++) { const c = R.xr.getController(i), k = hit(c); if (k?.id) hover = k.id; lines[i].visible = !!c.userData.ok && (!!k || aim === c || !seated()); lines[i].scale.z = k ? k.d : aim === c && mark.visible ? 3 : .6; }
+  mark.visible = false; if (aim) { const p = floor(aim); if (p) { mark.position.set(p.x, .02, p.z); mark.visible = true; } }
+  if (panel.visible) drawPanel();
+  const c = capsOn ? caption() : ''; cap.visible = !!c; if (c) { const u = cap.userData; if (u.key !== c) { u.key = c; const g = u.g; g.clearRect(0, 0, u.W, u.H); g.font = '500 58px Outfit,system-ui,sans-serif'; const w = Math.min(u.W, g.measureText(c).width + 80); g.fillStyle = 'rgba(13,26,34,.88)'; rr(g, (u.W - w) / 2, 6, w, 128, 34); g.fillStyle = '#ffd9d2'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(c, u.W / 2, 72); u.x.needsUpdate = true; capP.set(0, 0, 0); }
+    const f = new V3(-Math.sin(h.yaw), 0, -Math.cos(h.yaw)), to = h.p.clone().addScaledVector(f, 1.3); to.y -= .42; if (!capP.lengthSq() || capP.distanceTo(to) > 1.5) capP.copy(to); else capP.lerp(to, 1 - Math.exp(-dt * 4)); cap.position.copy(capP); cap.lookAt(h.p); }
+}
+function loop(n) { const dt = Math.min(.1, (n - last) / 1000 || 0); last = n; if (playing) { t += dt * speed; if (t >= A.total) { t = A.total; playing = false; } push(); } { const c = R.xr.isPresenting ? head() : null; if (c) Sound.hear(c.p, c.d); else { const f = new V3(); cam.getWorldDirection(f); Sound.hear(cam.getWorldPosition(new V3()), f); } Sound.tick(A, t, playing, speed); } const vr = R.xr.isPresenting; if (vr) { Remote.tick(); R.xr.updateCamera(cam); rig.updateMatrixWorld(true); vrFrame(dt); } Stage.frame(vr && follow ? seat : -1); }
+self.__vr = { seek, toggle, press, get A() { return A; }, get rig() { return rig; }, get state() { return { t, seat, follow, place, playing, speed, h: head() }; } };
+start(Remote.run || makeDefault(), GLB);
+}
