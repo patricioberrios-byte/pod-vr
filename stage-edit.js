@@ -33,11 +33,12 @@ const Stage = !self.THREE ? { init(h, cb) { cb(new Error('3D')); }, update() {},
   function projMat(src) {
     const m = src.clone(); m.transparent = true; m.color.multiplyScalar(src.name === 'Pod_wall_inside' ? .3 : .6);
     m.userData.u = { uDrive: { value: 0 }, uGlow: { value: 0 }, uVid: { value: 0 }, uS: { value: 0 }, uCover: { value: 0 }, uEye: { value: eye }, uVEye: { value: eye.clone() }, uVAz: { value: 0 }, uVHalf: { value: 1.13 }, uVAsp: { value: .5625 }, uGlowC: { value: new THREE.Color(.1, .1, .16) }, uTex: { value: blank } };
-    m.onBeforeCompile = s => { Object.assign(s.uniforms, m.userData.u);
+    m.onBeforeCompile = s => { Object.assign(s.uniforms, m.userData.u, Mood.U);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <project_vertex>', '#include <project_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=projected();'); };
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL + Mood.GLSL).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=projected()+wash(vWP);'); };
     return m;
   }
+  const dress = m => /outside|graphite/.test(m.name) ? Mood.outMat(m) : m.name === 'Pod_floor' ? Mood.floorMat(m) : m;
   const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
 
   // Vignettes: canvas pictures on the straight walls, additive so black stays wall.
@@ -110,6 +111,7 @@ const Stage = !self.THREE ? { init(h, cb) { cb(new Error('3D')); }, update() {},
   const amt = (e, t, r = 1.5) => clamp((t - e.start) / r) * clamp((e.start + e.dur - t) / r);
   function dist(e, t) { const x = t - e.start, v = e.p.look === 'calm' ? 7 : 15, a = 5, D = e.dur, b = e.p.stop ? 9 : 0; let s = x < a ? v * x * x / (2 * a) : v * (x - a / 2); if (b && x > D - b) { const y = Math.min(x - (D - b), b); s = v * (D - b - a / 2) + v * (y - y * y / (2 * b)); } return s; }
 
+  const SPOTS = { path: [0, -4.1, 0, -4.1, .5], car: [0, -.2, 0, -.1, .62], left: [1.9, -1.2, 2.7, -1.3, .52], right: [-1.9, -1.2, -2.7, -1.3, .52], back: [0, -3.7, 0, -4, .55] };
   const AZ = { N: -.0001, NE: Math.PI / 4, E: Math.PI / 2, SE: Math.PI * .75, S: Math.PI, D: -Math.PI * .75, W: -Math.PI / 2, NW: -Math.PI / 4 };
   const MAIN = ['N', 'E', 'W', 'S'], CX = { N: 285, E: 772, W: 700, S: 320 };
   function update(model, t, playing, speed) {
@@ -125,20 +127,22 @@ const Stage = !self.THREE ? { init(h, cb) { cb(new Error('3D')); }, update() {},
     let k = 0; for (const e of E) if (e.tr === 'doors') k = Math.max(k, ease((t - e.start) / 2.5 + .001) * ease((e.start + e.dur - t) / 2.5)); S.door = k;
     if (leaves.W) { leaves.W.rotation.set(0, -Math.PI / 4 - k * Math.PI / 2, 0); leaves.S.rotation.set(0, -Math.PI / 4 + k * Math.PI / 2, 0); }
     // projection
+    S.dist = 0;
     for (const id in surf) { const u = surf[id].u; u.uDrive.value = u.uGlow.value = u.uVid.value = 0; } for (const id in vig) vig[id].on = 0; let spill = 0, spillAz = .785, spillC = [.5, .55, .8], vid = null;
     for (const e of E) { if (e.tr !== 'projection') continue; const a = amt(e, t); if (a <= 0) continue; const look = e.p.look, W = e.p.walls || [], cover = e.p.cover === 'strip' ? 1 : 0; let sx = 0, sz = 0; for (const id of W) { sx += Math.sin(AZ[id]); sz += Math.cos(AZ[id]); } const az = Math.atan2(sx, sz); if (W.length) { spill = Math.max(spill, a); spillAz = az; }
       const mainW = MAIN.find(id => W.includes(id));
       for (const id of W) { const u = surf[id] && surf[id].u; if (!u) continue; u.uCover.value = cover;
-        if (look === 'drive' || look === 'calm') { u.uDrive.value = Math.max(u.uDrive.value, a); u.uS.value = dist(e, t); }
+        if (look === 'drive' || look === 'calm') { S.dist = dist(e, t); u.uDrive.value = Math.max(u.uDrive.value, a); u.uS.value = dist(e, t); }
         else if (look === 'video') { const v = Stage.video && Stage.video(e, t); if (v && v.tex) { u.uTex.value = v.tex; u.uVid.value = a; u.uVAz.value = az; u.uVAsp.value = v.asp; u.uVHalf.value = clamp(.42 + W.length * .24, .5, 2.8); const inCar = people[0] && people[0].s.sit > .5; u.uVEye.value.copy(inCar ? eye : new THREE.Vector3(4, 1.5, -4)); vid = v; } else u.uGlow.value = a * .5; }
-        else { u.uGlow.value = Math.max(u.uGlow.value, a * (id === 'D' ? .5 : .2)); u.uGlowC.value.setRGB(...(look === 'crowd' ? [.20, .07, .06] : look === 'door' ? [.11, .075, .05] : [.10, .08, .05])); if (vig[id]) { vig[id].on = a; vig[id].look = look; vig[id].main = id === mainW; vig[id].cover = cover; vig[id].tt = t - e.start; } } }
+        else { u.uGlow.value = Math.max(u.uGlow.value, a * (id === 'D' ? .16 : .02)); u.uGlowC.value.setRGB(...(look === 'crowd' ? [.20, .07, .06] : look === 'door' ? [.11, .075, .05] : [.10, .08, .05])); if (vig[id]) { vig[id].on = a; vig[id].look = look; vig[id].main = id === mainW; vig[id].cover = cover; vig[id].tt = t - e.start; } } }
       spillC = look === 'crowd' ? [1, .4, .3] : look === 'door' || look === 'window' ? [1, .72, .42] : [.55, .62, .9]; }
     for (const id in vig) { const v = vig[id]; v.m.visible = v.on > 0; if (v.on > 0) { v.m.material.opacity = v.on * v.m.userData.ghost; const key = v.look + v.main + Math.round(v.tt * (S.speed > 3 ? 4 : 10)); if (key !== v.key) { v.key = key; drawVig(v.g, v.look, v.main, v.tt, CX[id]); if (v.cover) { v.g.globalCompositeOperation = 'source-over'; v.g.clearRect(0, 0, 1056, 160); v.g.clearRect(0, 400, 1056, 80); } v.tex.needsUpdate = true; } } }
-    lights.spill.intensity = spill * .9; lights.spill.color.setRGB(...spillC); lights.spill.position.set(4 + Math.sin(spillAz) * 1.7, 2.3, -4 - Math.cos(spillAz) * 1.7);
+    lights.spill.intensity = spill * (S.dist ? .5 : .16); lights.spill.color.setRGB(...spillC); lights.spill.position.set(4 + Math.sin(spillAz) * 1.7, 2.3, -4 - Math.cos(spillAz) * 1.7);
     // light
     const L = {}; for (const e of E) if (e.tr === 'light') L[e.p.look] = Math.max(L[e.p.look] || 0, amt(e, t, 2));
-    lights.path.intensity = (L.path || 0) * 4; lights.car.intensity = ((L.car || 0) * 1 + (L.path || 0) * .55) * 4; for (const s of ['left', 'right', 'back']) lights[s].intensity = (L[s] || 0) * 1.7; lights.inn.intensity = (L.interior || 0) * 1.3 + .22; lights.all.intensity = .13 + (L.all || 0) * .9 + k * .07;
-    const sir = L.siren || 0, fl = S.playing || S.speed === 0 ? 1 : 1, ph = (performance.now() / 1000 * 1.1) % 1, on = sir * fl * (S.playing ? (ph < .12 || (ph > .22 && ph < .34) ? 1 : .08) : .8); lights.siren.intensity = on * 2.4; for (const m of cars.beacon || []) { m.emissive.setRGB(.05, .2, 1); m.emissiveIntensity = on * 3.5; } lights.garage.intensity = k * 2.5;
+    lights.path.intensity = (L.path || 0) * 4; lights.car.intensity = ((L.car || 0) + (L.path || 0) * .55) * 4; for (const s of ['left', 'right', 'back']) lights[s].intensity = (L[s] || 0) * 2.8;
+    Mood.light('path', (L.path || 0) * .16); Mood.light('car', Math.max(L.car || 0, (L.path || 0) * .5) * .16); for (const n of ['left', 'right', 'back']) Mood.light(n, (L[n] || 0) * .13);
+    const on = Mood.step({ E, t, door: k, L, amt, lights, AZ, s: S.dist || 0, over: (view === 'over' || view === 'top'), speed: S.speed, out: people.reduce((a, p) => a + clamp((-4.8 - p.s.v) / 1.8), 0) / Math.max(1, people.length), hall: view === 'team' && (k > .01 || people[0]?.s.v < -5.6) }); for (const m of cars.beacon || []) { m.emissive.setRGB(.05, .2, 1); m.emissiveIntensity = on * 3.5; }
     return vid;
   }
   const VIEWS = { over: 1, car: 1, team: 1, top: 1 };
@@ -161,17 +165,17 @@ const Stage = !self.THREE ? { init(h, cb) { cb(new Error('3D')); }, update() {},
     scene = new THREE.Scene(); scene.background = new THREE.Color('#13232d').convertSRGBToLinear(); cam = new THREE.PerspectiveCamera(34, 1, .05, 80); orbit = new THREE.OrbitControls(cam, R.domElement); orbit.enableDamping = false; orbit.minDistance = 3; orbit.maxDistance = 28; orbit.maxPolarAngle = 1.5; orbit.enablePan = false; orbit.addEventListener('change', () => dirty = true);
     const spot = (u, v, tu, tv, a) => { const l = new THREE.SpotLight('#ffe6bf', 0, 12, a, .65, 1.2); l.position.copy(w(u, v, 4.6)); l.target.position.copy(w(tu, tv)); scene.add(l, l.target); return l; };
     lights.all = new THREE.HemisphereLight('#cfdcff', '#3a3f4a', .13); scene.add(lights.all); lights.path = spot(0, -4.1, 0, -4.1, .5); lights.car = spot(0, -.2, 0, -.1, .62); lights.left = spot(1.9, -1.2, 2.7, -1.3, .52); lights.right = spot(-1.9, -1.2, -2.7, -1.3, .52); lights.back = spot(0, -3.7, 0, -4, .55);
-    lights.inn = new THREE.PointLight('#ffd9a0', 0, 2.2, 1.6); lights.inn.position.copy(w(0, -.2, 1.25)); lights.siren = new THREE.PointLight('#2a5cff', 0, 9, 1.1); lights.siren.position.copy(w(.4, -1.5, 1.85)); lights.spill = new THREE.PointLight('#99aaff', 0, 7, 1.3); lights.garage = new THREE.PointLight('#e8efff', 0, 6, 1.2); lights.garage.position.copy(w(0, -7.6, 2.4)); scene.add(lights.inn, lights.siren, lights.spill, lights.garage);
-    const apron = new THREE.Mesh(new THREE.CircleGeometry(60, 48), new THREE.MeshBasicMaterial({ color: scene.background, toneMapped: false })); apron.rotation.x = -Math.PI / 2; apron.position.set(4, -.03, -4); scene.add(apron);
+    lights.inn = new THREE.PointLight('#ffd9a0', 0, 2.2, 1.6); lights.inn.position.copy(w(0, -.2, 1.25)); lights.siren = new THREE.PointLight('#2a5cff', 0, 5.5, 1.6); lights.siren.position.copy(w(.4, -1.5, 1.85)); lights.spill = new THREE.PointLight('#99aaff', 0, 6, 1.5); lights.acc = new THREE.PointLight('#ff2a18', 0, 5.5, 1.6); scene.add(lights.inn, lights.siren, lights.spill, lights.acc);
+    Mood.init(scene, SPOTS);
     addVig('N', 4, -7.985, 0); addVig('S', 4.4, -.015, Math.PI); addVig('W', .015, -4.4, Math.PI / 2); addVig('E', 7.985, -4, -Math.PI / 2); vig.S.m.scale.x = 5.8 / 6.6; vig.W.m.scale.x = 5.8 / 6.6; for (const k in vig) vig[k].m.userData.ghost = 1;
     let px, py, drag = false; R.domElement.addEventListener('pointerdown', e => { if (orbit.enabled) return; drag = true; px = e.clientX; py = e.clientY; }); addEventListener('pointermove', e => { if (!drag) return; look.yaw -= (e.clientX - px) * .005; look.pitch = clamp(look.pitch + (e.clientY - py) * .004, -.9, .9); px = e.clientX; py = e.clientY; dirty = true; }); addEventListener('pointerup', () => drag = false); addEventListener('pointercancel', () => drag = false);
     const size = () => { const r = host.getBoundingClientRect(); if (!r.width) return; const was = cam.aspect; R.setSize(r.width, r.height); cam.aspect = r.width / r.height; cam.updateProjectionMatrix(); if (Math.abs(was - cam.aspect) > .3 && view === 'over') setView('over'); dirty = true; }; const rs = new ResizeObserver(size); rs.observe(host); size(); setView('over');
     new THREE.GLTFLoader().parse(GLB, '', g => {
       root = g.scene; const map = { 'Wall_N': 'N', 'Wall_E': 'E', 'Wall_S': 'S', 'Wall_W': 'W', 'Corner_NE': 'NE', 'Corner_NW': 'NW', 'Corner_SE': 'SE', 'Entrance_Leaf_West': 'D', 'Entrance_Leaf_South': 'D' }; cars.beacon = []; const found = [];
       root.traverse(o => { let a = o, key; while (a && !key) { key = Object.keys(map).find(k => (a.name || '').startsWith(k)); if (!key && NAMES.includes(a.name)) found.push([a.name, a, o]); a = a.parent; }
-        if (o.isMesh) { const m = o.material; if (key) { const id = map[key], s = surf[id] = surf[id] || { mats: [], u: null }; if (m.name === 'Pod_wall_inside' || (id === 'D' && m.name.startsWith('Entrance acoustic leaf'))) { if (!s.pm) { s.pm = projMat(m); s.u = s.pm.userData.u; s.mats.push(s.pm); } o.material = s.pm; } else { o.material = m.clone(); s.mats.push(o.material); } }
-          else if (/Entrance/.test(o.name) || /Entrance/.test(o.parent.name)) { o.material = m.clone(); if (m.name === 'Pod_wall_inside') o.material.color.multiplyScalar(.3); (surf.D = surf.D || { mats: [], u: null }).mats.push(o.material); }
-          if (/blue/.test(m.name) && /Beacon/.test(m.name)) { cars.beacon.push(o.material); } if (/glass/.test(m.name)) { m.opacity = .16; m.depthWrite = false; } if (m.name === 'Pod_floor') m.color.multiplyScalar(.62); } });
+        if (o.isMesh) { const m = o.material; if (key) { const id = map[key], s = surf[id] = surf[id] || { mats: [], u: null }; if (m.name === 'Pod_wall_inside' || (id === 'D' && m.name.startsWith('Entrance acoustic leaf'))) { if (!s.pm) { s.pm = projMat(m); s.u = s.pm.userData.u; s.mats.push(s.pm); } o.material = s.pm; } else { o.material = dress(m.clone()); s.mats.push(o.material); } }
+          else if (/Entrance/.test(o.name) || /Entrance/.test(o.parent.name)) { o.material = dress(m.clone()); if (m.name === 'Pod_wall_inside') o.material.color.multiplyScalar(.3); (surf.D = surf.D || { mats: [], u: null }).mats.push(o.material); }
+          if (/blue/.test(m.name) && /Beacon/.test(m.name)) { cars.beacon.push(o.material); } if (/glass/.test(m.name)) { m.opacity = .16; m.depthWrite = false; } if (m.name === 'Pod_floor') { m.color.multiplyScalar(.62); dress(m); } } });
       leaves.W = root.getObjectByName('Entrance_Leaf_West'); leaves.S = root.getObjectByName('Entrance_Leaf_South');
       const vest = ['#f2d21b', '#f2d21b', '#f2d21b', '#f2d21b'], cloth = ['#6f8796', '#a08793', '#7a94a8', '#a3937c'];
       NAMES.forEach((n, i) => { const f = found.find(x => x[0] === n); if (!f) return; const m = f[2].isMesh ? f[2] : found.find(x => x[0] === n && x[2].isMesh)[2]; const node = f[1], sc = node.scale.x; const geo = m.geometry.clone().toNonIndexed(); geo.scale(sc, sc, sc); geo.computeBoundingBox(); const h = geo.boundingBox.max.y, pos = geo.attributes.position, col = new Float32Array(pos.count * 3), c1 = new THREE.Color(vest[i]).convertSRGBToLinear(), c2 = new THREE.Color(cloth[i]).convertSRGBToLinear(), c3 = new THREE.Color('#c9b3a2').convertSRGBToLinear(), c4 = new THREE.Color('#33414b').convertSRGBToLinear(); for (let k = 0; k < pos.count; k += 3) { const y = (pos.getY(k) + pos.getY(k + 1) + pos.getY(k + 2)) / 3 / h, x = Math.abs(pos.getX(k) + pos.getX(k + 1) + pos.getX(k + 2)) / 3 / h; const c = y > .84 ? c3 : y > .5 ? (x < .105 ? c1 : c2) : c4; for (let j = 0; j < 3; j++) c.toArray(col, (k + j) * 3); } geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); node.visible = false;

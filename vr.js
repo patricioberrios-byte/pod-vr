@@ -47,7 +47,7 @@ function setup() {
   const no = 'Open this page in the browser of your Quest to step inside. Here you can check that it plays.';
   if (!navigator.xr) { $('msg').textContent = no; return; }
   navigator.xr.isSessionSupported('immersive-vr').then(ok => { $('enter').disabled = !ok; $('msg').textContent = ok ? 'The blue light flashes during the rides. For the rides, sit on a real chair.' : no; }, () => $('msg').textContent = no);
-  $('enter').onclick = async () => { Sound.unlock(); const s = R.xr.getSession(); if (s) { s.end(); return; } try { const ses = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] }); rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.add(cam); cam.fov = 60; await R.xr.setSession(ses); $('enter').textContent = 'Leave VR'; } catch (e) { $('msg').textContent = 'VR didn\u2019t start: ' + e.message; } };
+  $('enter').onclick = async () => { Sound.unlock(); const s = R.xr.getSession(); if (s) { s.end(); return; } try { const ses = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] }); rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.add(cam); cam.fov = 60; try { scale = clamp(+localStorage.getItem('pod-scale') || 1, .7, 1); } catch { } R.xr.setFramebufferScaleFactor(scale); fr = ft = low = 0; await R.xr.setSession(ses); $('enter').textContent = 'Leave VR'; } catch (e) { $('msg').textContent = 'VR didn\u2019t start: ' + e.message; } };
 }
 const head = () => { const c = R.xr.getCamera(), p = new V3().setFromMatrixPosition(cam.matrixWorld), d = new V3(0, 0, -1).transformDirection(cam.matrixWorld); return { p, yaw: Math.atan2(-d.x, -d.z), d }; };
 const local = () => { const p = cam.position, d = new V3(0, 0, -1).applyQuaternion(cam.quaternion); return { p, yaw: Math.atan2(-d.x, -d.z) }; };
@@ -85,6 +85,9 @@ function sticks() { for (let i = 0; i < 2; i++) { const c = R.xr.getController(i
     if (Math.abs(x) > .7 && !w.x) { w.x = 1; const h = head(), a = -Math.sign(x) * Math.PI / 6, p = rig.position.clone().sub(h.p).applyAxisAngle(new V3(0, 1, 0), a).add(h.p); rig.position.set(p.x, rig.position.y, p.z); rig.rotation.y += a; } if (Math.abs(x) < .4) w.x = 0;
     if (y < -.7 && !w.y && !seated()) { w.y = 1; aim = c; } if (w.y && y > -.4) { w.y = 0; if (aim === c) { aim = null; if (mark.visible) { const p = mark.position.clone(); mark.visible = false; follow = false; go2(() => stand(p.x, p.z, null)); } } } } }
 
+// Can't keep up for a while? Draw a little less sharp from the next time someone enters VR.
+let scale = 1, fr = 0, ft = 0, low = 0; try { scale = clamp(+localStorage.getItem('pod-scale') || 1, .7, 1); } catch { }
+function pace(ms) { if (ms <= 0 || ms > 250) return; fr++; ft += ms; if (ft < 4000) return; low = fr / ft * 1000 < 62 ? low + 1 : 0; fr = ft = 0; if (low === 3) try { localStorage.setItem('pod-scale', Math.max(.7, scale - .12).toFixed(2)); } catch { } }
 let last = 0, capP = new V3();
 function vrFrame(dt) {
   sticks(); track(); fade = clamp(fade + (fadeTo ? dt : -dt) * 6, 0, 1); if (fadeTo && fade >= 1) { const f = fadeTo; fadeTo = null; f(); }
@@ -95,7 +98,7 @@ function vrFrame(dt) {
   const c = capsOn ? caption() : ''; cap.visible = !!c; if (c) { const u = cap.userData; if (u.key !== c) { u.key = c; const g = u.g; g.clearRect(0, 0, u.W, u.H); g.font = '500 58px Outfit,system-ui,sans-serif'; const w = Math.min(u.W, g.measureText(c).width + 80); g.fillStyle = 'rgba(13,26,34,.88)'; rr(g, (u.W - w) / 2, 6, w, 128, 34); g.fillStyle = '#ffd9d2'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(c, u.W / 2, 72); u.x.needsUpdate = true; capP.set(0, 0, 0); }
     const f = new V3(-Math.sin(h.yaw), 0, -Math.cos(h.yaw)), to = h.p.clone().addScaledVector(f, 1.3); to.y -= .42; if (!capP.lengthSq() || capP.distanceTo(to) > 1.5) capP.copy(to); else capP.lerp(to, 1 - Math.exp(-dt * 4)); cap.position.copy(capP); cap.lookAt(h.p); }
 }
-function loop(n) { const dt = Math.min(.1, (n - last) / 1000 || 0); last = n; if (playing) { t += dt * speed; if (t >= A.total) { t = A.total; playing = false; } push(); } { const c = R.xr.isPresenting ? head() : null; if (c) Sound.hear(c.p, c.d); else { const f = new V3(); cam.getWorldDirection(f); Sound.hear(cam.getWorldPosition(new V3()), f); } Sound.tick(A, t, playing, speed); } const vr = R.xr.isPresenting; if (vr) { Remote.tick(); R.xr.updateCamera(cam); rig.updateMatrixWorld(true); vrFrame(dt); } Stage.frame(vr && follow ? seat : -1); }
+function loop(n) { if (R.xr.isPresenting) pace(n - last); const dt = Math.min(.1, (n - last) / 1000 || 0); last = n; if (playing) { t += dt * speed; if (t >= A.total) { t = A.total; playing = false; } push(); } { const c = R.xr.isPresenting ? head() : null; if (c) Sound.hear(c.p, c.d); else { const f = new V3(); cam.getWorldDirection(f); Sound.hear(cam.getWorldPosition(new V3()), f); } Sound.tick(A, t, playing, speed); } const vr = R.xr.isPresenting; if (vr) { Remote.tick(); R.xr.updateCamera(cam); rig.updateMatrixWorld(true); vrFrame(dt); } Stage.frame(vr && follow ? seat : -1); }
 self.__vr = { seek, toggle, press, get A() { return A; }, get rig() { return rig; }, get state() { return { t, seat, follow, place, playing, speed, h: head() }; } };
 start(Remote.run || makeDefault(), GLB);
 }

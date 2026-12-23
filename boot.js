@@ -27,7 +27,7 @@ const Remote = (() => {
     self.GLB = glb; self.SFXB = snd; self.SFXM = map; await js('', new TextDecoder().decode(data));
     const d = document.createElement('div'); d.innerHTML = html; wait.remove(); document.body.prepend(...d.childNodes);
     self.goto = m => location.search = '?v=' + m;
-    await js(VR ? 'stage-vr.js' : 'stage-edit.js'); await js('sound.js'); await js(VR ? 'vr.js' : 'app.js');
+    await js('mood.js'); await js(VR ? 'stage-vr.js' : 'stage-edit.js'); await js('sound.js'); await js(VR ? 'vr.js' : 'app.js');
   } catch (e) { console.error(e); if (/401|operation/i.test(e.message + e.name)) { try { localStorage.removeItem('pod-open'); } catch { } location.reload(); return; } if (wait.isConnected) say('It didn\u2019t load. Check your connection and reload the page.'); }
 
   function gate() { return new Promise(done => {
