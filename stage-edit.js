@@ -133,6 +133,7 @@ const Stage = !self.THREE ? { init(h, cb) { cb(new Error('3D')); }, update() {},
       const mainW = MAIN.find(id => W.includes(id));
       for (const id of W) { const u = surf[id] && surf[id].u; if (!u) continue; u.uCover.value = cover;
         if (look === 'drive' || look === 'calm') { S.dist = dist(e, t); u.uDrive.value = Math.max(u.uDrive.value, a); u.uS.value = dist(e, t); }
+        else if (look === 'image') { }
         else if (look === 'video') { const v = Stage.video && Stage.video(e, t); if (v && v.tex) { u.uTex.value = v.tex; u.uVid.value = a; u.uVAz.value = az; u.uVAsp.value = v.asp; u.uVHalf.value = clamp(.42 + W.length * .24, .5, 2.8); const inCar = people[0] && people[0].s.sit > .5; u.uVEye.value.copy(inCar ? eye : new THREE.Vector3(4, 1.5, -4)); vid = v; } else u.uGlow.value = a * .5; }
         else { u.uGlow.value = Math.max(u.uGlow.value, a * (id === 'D' ? .16 : .02)); u.uGlowC.value.setRGB(...(look === 'crowd' ? [.20, .07, .06] : look === 'door' ? [.11, .075, .05] : [.10, .08, .05])); if (vig[id]) { vig[id].on = a; vig[id].look = look; vig[id].main = id === mainW; vig[id].cover = cover; vig[id].tt = t - e.start; } } }
       spillC = look === 'crowd' ? [1, .4, .3] : look === 'door' || look === 'window' ? [1, .72, .42] : [.55, .62, .9]; }
@@ -142,6 +143,7 @@ const Stage = !self.THREE ? { init(h, cb) { cb(new Error('3D')); }, update() {},
     const L = {}; for (const e of E) if (e.tr === 'light') L[e.p.look] = Math.max(L[e.p.look] || 0, amt(e, t, 2));
     lights.path.intensity = (L.path || 0) * 4; lights.car.intensity = ((L.car || 0) + (L.path || 0) * .55) * 4; for (const s of ['left', 'right', 'back']) lights[s].intensity = (L[s] || 0) * 2.8;
     Mood.light('path', (L.path || 0) * .16); Mood.light('car', Math.max(L.car || 0, (L.path || 0) * .5) * .16); for (const n of ['left', 'right', 'back']) Mood.light(n, (L[n] || 0) * .13);
+    Mood.show(E, t, amt, k, id => vig[id] ? vig[id].m.userData.ghost : surf[id] && surf[id].mats[0].opacity < 1 ? .3 : 1);
     const on = Mood.step({ E, t, door: k, L, amt, lights, AZ, s: S.dist || 0, over: (view === 'over' || view === 'top'), speed: S.speed, out: people.reduce((a, p) => a + clamp((-4.8 - p.s.v) / 1.8), 0) / Math.max(1, people.length), hall: view === 'team' && (k > .01 || people[0]?.s.v < -5.6) }); for (const m of cars.beacon || []) { m.emissive.setRGB(.05, .2, 1); m.emissiveIntensity = on * 3.5; }
     return vid;
   }

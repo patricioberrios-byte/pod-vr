@@ -11,7 +11,7 @@ const Remote = (() => {
     onSnapshot(f) { subs.push(f); f(snap()); },
     async set(d) { const r = await (await call('run', {}, { method: 'POST', body: JSON.stringify(d) })).json(); rev = r.rev; run = d; },
     async upload(f, pct) { const id = [...crypto.getRandomValues(new Uint8Array(9))].map(x => x.toString(16).padStart(2, '0')).join(''); for (let o = 0; o < f.size; o += 1048576) { await call('vid', { id, o }, { method: 'POST', body: f.slice(o, o + 1048576) }); pct && pct(Math.min(1, (o + 1048576) / f.size)); } return { id }; },
-    video: id => call('vid', { id }).then(r => r.blob()).then(b => URL.createObjectURL(new Blob([b], { type: 'video/mp4' }))) });
+    video: (id, type = 'video/mp4') => call('vid', { id }).then(r => r.blob()).then(b => URL.createObjectURL(new Blob([b], { type }))) });
 })();
 (async () => {
   const wait = $B('wait'), say = s => wait.textContent = s, get = (n, k = 'arrayBuffer') => fetch(APP.files[n]).then(r => { if (!r.ok) throw new Error(n); return r[k](); });

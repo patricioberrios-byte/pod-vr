@@ -67,8 +67,18 @@ const Mood = (() => {
     const pg = new THREE.BoxGeometry(.5, 3.95, .5, 1, 5, 1), col = []; for (let i = 0; i < pg.attributes.position.count; i++) { const y = (pg.attributes.position.getY(i) + 1.98) / 3.95, n = pg.attributes.normal.getZ(i) > .5 ? 1 : .55, c1 = new THREE.Color('#5c6d75').convertSRGBToLinear().multiplyScalar(n * (.35 + .75 * y)); col.push(c1.r, c1.g, c1.b); } pg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); const pm = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
     for (const [u, v] of [[-3, -11], [3, -11], [-8, -11], [8, -11], [-3, -16], [3, -16], [-8.5, -5], [8.5, -5]]) { const k = new THREE.Mesh(pg, pm); k.position.copy(w(u, v, 1.96)); k.rotation.y = -Math.PI / 4 + Math.PI; hall.add(k); } hall.visible = false; scene.add(hall); }
 
-  function init(scene, SPOTS) { outside(scene); tex = POSE.map(paint); for (const id in SPOTS) scene.add(beam(id, ...SPOTS[id]));
+  let scn; function init(scene, SPOTS) { scn = scene; outside(scene); tex = POSE.map(paint); for (const id in SPOTS) scene.add(beam(id, ...SPOTS[id]));
     for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshBasicMaterial({ map: tex[0], transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })); m.visible = false; m.renderOrder = 2; scene.add(m); men.push(m); } }
+
+  // ---- own pictures, one per wall. Shown exactly as painted: black is no light, no tone mapping.
+  // Walls in the order you see them turning clockwise inside, each from its left edge to its right edge. Same order as the templates.
+  const arc = (cx, cz, t0) => [...Array(13)].map((_, i) => { const t = t0 + i / 12 * Math.PI / 2; return [cx + .69 * Math.sin(t), cz - .69 * Math.cos(t)]; });
+  const PATH = { W: [[.012, -1.5], [.012, -7.3]], NW: arc(.7, -7.3, -Math.PI / 2), N: [[.7, -7.988], [7.3, -7.988]], NE: arc(7.3, -7.3, 0), E: [[7.988, -7.3], [7.988, -.7]], SE: arc(7.3, -.7, Math.PI / 2), S: [[7.3, -.012], [1.5, -.012]], D: [[1.58, -.08], [.08, -1.58]] };
+  const LEN = { W: 5.8, NW: 1.1, N: 6.6, NE: 1.1, E: 6.6, SE: 1.1, S: 5.8, D: 2.12 }, pics = {}, texs = new Map();
+  function strip(p) { const v = [], uv = [], ix = []; p.forEach(([x, z], i) => { const u = i / (p.length - 1); v.push(x, .005, z, x, 2.995, z); uv.push(u, 0, u, 1); if (i) { const a = i * 2; ix.push(a - 2, a, a - 1, a, a + 1, a - 1); } }); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); return g; }
+  function picture(id) { let t = texs.get(id); if (t) return t; t = { tex: null }; texs.set(id, t); Remote.video(id, 'image/jpeg').then(u => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = u; })).then(i => { const x = new THREE.Texture(i); x.encoding = THREE.sRGBEncoding; x.anisotropy = 4; x.needsUpdate = true; t.tex = x; Stage.touch(); }).catch(() => setTimeout(() => texs.delete(id), 5000)); return t; }
+  function show(E, t, amt, door, ghost) { const on = {}; for (const e of E) if (e.tr === 'projection' && e.p.look === 'image' && e.p.img) { const a = amt(e, t); for (const id of e.p.walls || []) { const k = e.p.img[id]; if (!k) continue; const x = picture(k); /* load early */ if (a > 0 && x.tex && (!on[id] || on[id][1] < a)) on[id] = [x.tex, a]; } }
+    for (const id in PATH) { const o = on[id]; let m = pics[id]; if (!o) { if (m) m.visible = false; continue; } if (!m) { m = pics[id] = new THREE.Mesh(strip(PATH[id]), new THREE.MeshBasicMaterial({ map: o[0], transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })); m.renderOrder = 1; scn.add(m); } if (m.material.map !== o[0]) m.material.map = o[0]; m.material.color.setScalar(o[1] * ghost(id) * (id === 'D' ? 1 - door : 1)); m.visible = true; } }
 
   // One moment of the show. o: events, t, door 0..1, L (light amounts), s (metres driven), amt, inside (eyes in the pod), view, lights, sit (someone in the car)
   let ph = 0, was = 0;
@@ -79,7 +89,7 @@ const Mood = (() => {
     for (const e of E) { if (e.tr !== 'projection') continue; const a = amt(e, t); if (a <= 0) continue; const k = e.p.look, W = e.p.walls || [];
       if (k === 'drive' || k === 'calm') { drive = Math.max(drive, a); const c = o.s / 20, i = Math.floor(c), vp = 5.2 - (c - i) * 11, side = i % 2 ? 1 : -1, slow = o.speed > 1.5 ? 0 : 1, on = a * slow * bell(vp, 3.6); // street lamps passing overhead, front to back. Off when played faster: they'd flicker
         for (const j of [3, 4, 5, 6, 7]) add(j, 1, .52, .2, .15 * a * slow * bell(UV[j] - vp, 1.5) * (j === 5 || (j < 5 ? -1 : 1) === side ? 1 : .35)); acc.color.setRGB(1, .6, .28); acc.intensity = on * 1.15; acc.position.copy(w(side * 1.9, vp, 2.5)); continue; }
-      if (k === 'video') continue; let sx = 0, sz = 0; for (const id of W) { sx += Math.sin(o.AZ[id]); sz += Math.cos(o.AZ[id]); } const F = Math.atan2(sx, sz); scene = Math.max(scene, a);
+      if (k === 'video' || k === 'image' && !+e.p.by && !+e.p.red) continue; let sx = 0, sz = 0; for (const id of W) { sx += Math.sin(o.AZ[id]); sz += Math.cos(o.AZ[id]); } const F = Math.atan2(sx, sz); scene = Math.max(scene, a);
       const T = level(e, 'red', RED), r = a * T * (.3 + .7 * ease((t - e.start) / (e.dur * .7))); red = Math.max(red, r); ra = F;
       for (let j = 0; j < 8; j++) { const d = Math.abs(wrap(UAZ[j] - F)); add(j, 1, .06, .035, .30 * r * beat * (k === 'crowd' ? (d < 1.7 ? .8 : .05) : bell(d - 1.35, .55))); add(j, .10, .22, .85, .028 * a * breath * bell(d - 2.7, .7)); }
       for (const m of plan(e, F)) { const x = t - e.start - m.t0; if (x < 0 || x > m.life || n >= men.length) continue; const i = ease(x / 1.3), z = ease((m.life - x) / .9), al = a * i * z, M = men[n++], off = m.slide * (1 - i * .85) + m.slide * (1 - z) * .5, grow = m.size * (1 + (m.bad ? .13 * ease(x / m.life) : 0));
@@ -96,5 +106,5 @@ const Mood = (() => {
     if (door > .01 || o.out > .01) { lights.spill.color.setRGB(.82, .92, 1); lights.spill.intensity = Math.max(door, o.out * .8) * 1.7; lights.spill.position.copy(w(0, -7.3, 2.7)); }
     hall.visible = o.hall; return flash; }
   const light = (id, k) => { const b = beams[id]; if (!b) return; b.visible = k > .01; b.material.uniforms.k.value = k; };
-  return { GLSL, U, init, step, light, floorMat, outMat, MANY, RED, level, plan };
+  return { GLSL, U, LEN, show, init, step, light, floorMat, outMat, MANY, RED, level, plan };
 })();
