@@ -2,6 +2,8 @@
 // The 3D pod. Stage.update(model, t) draws the pod at second t; everything is a pure function of t, so scrubbing works both ways.
 const Stage = (() => {
   // Lamps that are off, or too far away to reach a spot, aren't calculated there.
+  // Every material has to work out the same place for the same point.
+  THREE.ShaderChunk.uv_pars_vertex = 'invariant gl_Position;\n' + THREE.ShaderChunk.uv_pars_vertex;
   { const k = 'lights_fragment_begin', RE = 'RE_Direct( directLight, geometry, material, reflectedLight );', [head, ...parts] = THREE.ShaderChunk[k].split('#pragma unroll_loop_end'), guard = (p, t, f) => p.includes(f) && p.includes(RE) ? p.replace(f, `if( ${t}.color.r + ${t}.color.g + ${t}.color.b > 0. && dot( ${t}.position - geometry.position, ${t}.position - geometry.position ) < ${t}.distance * ${t}.distance ) { ` + f).replace(RE, RE + ' }') : p;
     THREE.ShaderChunk[k] = [head, ...parts].map(p => guard(guard(p, 'pointLight', 'getPointLightInfo( pointLight, geometry, directLight );'), 'spotLight', 'getSpotLightInfo( spotLight, geometry, directLight );')).join('#pragma unroll_loop_end'); }
   const S = {}; let R, scene, cam, orbit, root, ready = false, dirty = true, view = 'over', el;
@@ -211,8 +213,8 @@ const Stage = (() => {
   function merge(list) { const by = new Map(), deep = [], v = new V(), n = new V(), nm = new THREE.Matrix3(); for (const o of list) { const k = o.material; if (!by.has(k)) by.set(k, []); by.get(k).push(o); }
     for (const [mat, l] of by) { const pos = [], nor = [], uv = []; for (const o of l) { o.updateWorldMatrix(true, false); const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, a = g.attributes; nm.getNormalMatrix(o.matrixWorld); for (let i = 0; i < a.position.count; i++) { v.fromBufferAttribute(a.position, i).applyMatrix4(o.matrixWorld); pos.push(v.x, v.y, v.z); n.fromBufferAttribute(a.normal, i).applyMatrix3(nm).normalize(); nor.push(n.x, n.y, n.z); if (a.uv) uv.push(a.uv.getX(i), a.uv.getY(i)); else uv.push(0, 0); } o.visible = false; }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); scene.add(new THREE.Mesh(g, mat)); if (!mat.transparent) deep.push(...pos); }
-    // From the seat you look through many layers of car. Working out first what is in front means only that gets lit.
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(deep, 3)); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide })); m.renderOrder = -2; scene.add(m); }
+    // From the seat you look through many layers of car. Working out first what is in front means only that gets lit. It sits a hair further back: headset chips round differently per eye, and without that margin parts of the car flicker to black.
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(deep, 3)); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 16 })); m.renderOrder = -2; scene.add(m); }
   // hide: index of the person whose place the headset takes, or -1
   function frame(hide = -1) {
     const vr = R.xr.isPresenting; if (!vr && !dirty && !S.playing) return; dirty = false; if (!ready) return; apply();
