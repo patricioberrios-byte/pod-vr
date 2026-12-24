@@ -7,7 +7,7 @@ let A = null, P = [], t = 0, playing = false, speed = 1, rig, R, cam;
 function calc(d) { let x = 0; const st = {}; P = d.phases.map(p => { st[p.id] = x; x += p.dur; return { ...p, start: st[p.id] }; }); A = { total: x, abs: d.events.filter(e => e.ph in st).map(e => ({ ...e, p: e.p || {}, start: st[e.ph] + e.at })).sort((a, b) => a.start - b.start) }; Sound.prep(A.abs); }
 const phase = () => [...P].reverse().find(p => p.start <= t) || P[0];
 function seek(x) { t = clamp(x, 0, A.total); jump = true; push(); }
-function push() { used = new Set(); Stage.update(A, t, playing, speed); rest(); $('now').textContent = mm(t) + '  ' + phase().name; $('seek').value = t; $('play').textContent = playing ? 'Pause' : 'Play'; const u = Play.caption(A.abs, t, true), c = u ? u.who + ': ' + u.text : ''; if ($('cap').dataset.c !== c) { $('cap').dataset.c = c; $('cap').textContent = ''; if (c) { const s = document.createElement('span'); s.textContent = c; s.className = u.kind; $('cap').append(s); } } }
+let told = 0; function push() { used = new Set(); Stage.update(A, t, playing, speed); rest(); if (inVR) { const n = performance.now(); if (n - told < 1000) return; told = n; } $('now').textContent = mm(t) + '  ' + phase().name; $('seek').value = t; $('play').textContent = playing ? 'Pause' : 'Play'; const u = Play.caption(A.abs, t, true), c = u ? u.who + ': ' + u.text : ''; if ($('cap').dataset.c !== c) { $('cap').dataset.c = c; $('cap').textContent = ''; if (c) { const s = document.createElement('span'); s.textContent = c; s.className = u.kind; $('cap').append(s); } } }
 const caption = () => { const q = Play.caption(A.abs, t); return q ? q.who + ': ' + q.text : ''; };
 const how = m => { if (m) Play.mode = m; for (const b of $('how').children) b.classList.toggle('on', b.dataset.m === Play.mode); if (A) push(); };
 const toggle = () => { playing = !playing; if (playing) Sound.unlock(); if (playing && t >= A.total - .1) seek(0); push(); };
@@ -49,7 +49,7 @@ function setup() {
   const no = 'Open this page in the browser of your Quest to step inside. Here you can check that it plays.';
   if (!navigator.xr) { $('msg').textContent = no; return; }
   navigator.xr.isSessionSupported('immersive-vr').then(ok => { $('enter').disabled = !ok; $('msg').textContent = ok ? 'The blue light flashes during the rides. For the rides, sit on a real chair.' : no; }, () => $('msg').textContent = no);
-  $('enter').onclick = async () => { Sound.unlock(); const s = R.xr.getSession(); if (s) { s.end(); return; } try { const ses = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] }); rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.add(cam); cam.fov = 60; try { scale = clamp(+localStorage.getItem('pod-scale') || 1, .7, 1); } catch { } R.xr.setFramebufferScaleFactor(scale); fr = ft = low = 0; await R.xr.setSession(ses); $('enter').textContent = 'Leave VR'; } catch (e) { $('msg').textContent = 'VR didn\u2019t start: ' + e.message; } };
+  $('enter').onclick = async () => { Sound.unlock(); const s = R.xr.getSession(); if (s) { s.end(); return; } try { const ses = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] }); rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); rig.add(cam); cam.fov = 60; try { scale = clamp(+localStorage.getItem('pod-scale2') || 1, .7, 1); } catch { } R.xr.setFramebufferScaleFactor(scale); fr = ft = low = 0; await R.xr.setSession(ses); /* a steady 72 looks better than a hopping 90 */ if (ses.updateTargetFrameRate && [...(ses.supportedFrameRates || [])].includes(72)) ses.updateTargetFrameRate(72).catch(() => { }); $('enter').textContent = 'Leave VR'; } catch (e) { $('msg').textContent = 'VR didn\u2019t start: ' + e.message; } };
 }
 const head = () => { const c = R.xr.getCamera(), p = new V3().setFromMatrixPosition(cam.matrixWorld), d = new V3(0, 0, -1).transformDirection(cam.matrixWorld); return { p, yaw: Math.atan2(-d.x, -d.z), d }; };
 const local = () => { const p = cam.position, d = new V3(0, 0, -1).applyQuaternion(cam.quaternion); return { p, yaw: Math.atan2(-d.x, -d.z) }; };
@@ -82,7 +82,7 @@ function press(id) { if (!id) return; if (id === 'play') toggle(); else if (id =
 
 // ---- pointing at the floor
 const carUV = p => { const dx = p.x - 4.85, dz = p.z + 4.85; return [-q * dx - q * dz, q * dx - q * dz]; };
-function allowed(p) { const [u, v] = carUV(p); if (Math.abs(u) < 1.2 && v > -2.65 && v < 2.5) return false; if (p.x > .35 && p.x < 7.65 && p.z < -.35 && p.z > -7.65 && v > -5.6) return true; return Math.abs(u) < 2.2 && v <= -5.4 && v > -9.5; }
+function allowed(p) { const [u, v] = carUV(p); if (Math.abs(u) < 1.2 && v > -2.65 && v < 2.5) return false; if (p.x > .35 && p.x < 7.65 && p.z < -.35 && p.z > -7.65 && v > -5.6) return true; if (p.x > -.35 && p.x < 8.35 && p.z < .35 && p.z > -8.35) return Math.abs(u) < 1 && v <= -5.4 || v < -6.1; return Mood.free(p.x, p.z); }
 function floor(c) { c.updateMatrixWorld(); const o = new V3().setFromMatrixPosition(c.matrixWorld), d = new V3(0, 0, -1).transformDirection(c.matrixWorld); if (d.y > -.08) return null; const k = -o.y / d.y; if (k > 9) return null; const p = o.addScaledVector(d, k); return allowed(p) ? p : null; }
 const was = [{}, {}];
 function sticks() { for (let i = 0; i < 2; i++) { const c = R.xr.getController(i), g = c.userData.src?.gamepad, w = was[i]; if (!g) continue; const x = g.axes[2] || 0, y = g.axes[3] || 0, dn = k => !!g.buttons[k]?.pressed; if (dn(4) && !w.a) toggle(); if (dn(5) && !w.b) showPanel(!panel.visible); w.a = dn(4); w.b = dn(5);
@@ -90,8 +90,8 @@ function sticks() { for (let i = 0; i < 2; i++) { const c = R.xr.getController(i
     if (y < -.7 && !w.y && !seated()) { w.y = 1; aim = c; } if (w.y && y > -.4) { w.y = 0; if (aim === c) { aim = null; if (mark.visible) { const p = mark.position.clone(); mark.visible = false; follow = false; go2(() => stand(p.x, p.z, null)); } } } } }
 
 // Can't keep up for a while? Draw a little less sharp from the next time someone enters VR.
-let scale = 1, fr = 0, ft = 0, low = 0; try { scale = clamp(+localStorage.getItem('pod-scale') || 1, .7, 1); } catch { }
-function pace(ms) { if (ms <= 0 || ms > 250) return; fr++; ft += ms; if (ft < 4000) return; low = fr / ft * 1000 < 62 ? low + 1 : 0; fr = ft = 0; if (low === 3) try { localStorage.setItem('pod-scale', Math.max(.7, scale - .12).toFixed(2)); } catch { } }
+let scale = 1, fr = 0, ft = 0, low = 0; try { scale = clamp(+localStorage.getItem('pod-scale2') || 1, .7, 1); } catch { }
+function pace(ms) { if (ms <= 0 || ms > 250) return; fr++; ft += ms; if (ft < 4000) return; low = fr / ft * 1000 < 62 ? low + 1 : 0; fr = ft = 0; if (low === 3) try { localStorage.setItem('pod-scale2', Math.max(.7, scale - .12).toFixed(2)); } catch { } }
 let last = 0, capP = new V3();
 function vrFrame(dt) {
   sticks(); track(); fade = clamp(fade + (fadeTo ? dt : -dt) * 6, 0, 1); if (fadeTo && fade >= 1) { const f = fadeTo; fadeTo = null; f(); }

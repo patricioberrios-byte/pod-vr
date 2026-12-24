@@ -76,10 +76,10 @@ const Stage = !self.THREE ? { init(h, cb) { cb(new Error('3D')); }, update() {},
   // People: low poly figures. Vest is painted on, sitting and walking bend the legs.
   const SEAT = [[.38, .12], [-.38, .12], [.38, -.78], [-.38, -.78]], NAMES = ['Dad', 'Mom', 'Kid_12', 'Kid_8'];
   const SPOT = { out: [[.4, -7.6], [-.5, -7.9], [.7, -8.5], [-.2, -8.7]], inside: [[.55, -4.1], [-.5, -4.2], [.75, -4.75], [-.35, -4.9]], left: [[2.05, -2.0], [2.35, -.75], [3.35, -1.35], [2.8, -1.45]], right: [[-2.35, -.75], [-2.05, -2.0], [-3.35, -1.35], [-2.8, -1.45]], back: [[.75, -3.45], [-.75, -3.45], [.3, -4.1], [-.4, -4.3]],
-    front: [[1.6, 1.95], [-1.6, 1.95], [2.1, 1.05], [-2.1, 1.05]], street: [[2.25, .35], [2.95, -.5], [1.75, 1.1], [3.5, -1.3]],
+    front: [[1.6, 1.95], [-1.6, 1.95], [2.1, 1.05], [-2.1, 1.05]], street: [[2.75, -.35], [2.1, .35], [3.15, -1.35], [1.95, -.75]],
     doorR: [[-1.0, -4.15], [-.75, -3.5], [-1.55, -3.6], [-.35, -4.05]], doorL: [[.75, -3.5], [1.0, -4.15], [.35, -4.05], [1.55, -3.6]],
     rl: [[2.1, -2.2], [2.6, -2.45], [1.95, -2.95], [2.75, -1.6]], fl: [[2.7, -.2], [3.3, -.9], [2.1, .6], [3.6, -.35]], fr: [[-2.7, -.2], [-3.3, -.9], [-2.1, .6], [-3.6, -.35]], rr: [[-2.1, -2.2], [-2.6, -2.45], [-1.95, -2.95], [-2.75, -1.6]] };
-  const FACE = { out: [0, -5], inside: [0, 0], left: [4.1, .5], right: [-4.1, .5], back: [0, -7], car: [0, 9], front: [0, 4.4], street: [2.7, 1.75], doorR: [-2.05, -4.81], doorL: [2.05, -4.81], rl: [3.45, -3.4], fl: [4.25, .2], fr: [-4.2, .3], rr: [-3.45, -3.4] };
+  const FACE = { out: [0, -5], inside: [0, 0], left: [4.1, .5], right: [-4.1, .5], back: [0, -7], car: [0, 9], front: [0, 4.4], street: [3.75, .7], doorR: [-2.05, -4.81], doorL: [2.05, -4.81], rl: [3.45, -3.4], fl: [4.25, .2], fr: [-4.2, .3], rr: [-3.45, -3.4] };
   const side = pl => pl === 'left' ? 1 : pl === 'right' ? -1 : 0;
   function pose(p, sit, stride) {
     const a = p.base, b = p.geo.attributes.position, hip = p.h * .49, knee = p.h * .26;
@@ -110,8 +110,8 @@ const Stage = !self.THREE ? { init(h, cb) { cb(new Error('3D')); }, update() {},
     return { u: a[0] + (b[0] - a[0]) * f, v: a[1] + (b[1] - a[1]) * f, place: moving ? 'walk' : l.to, sit, move: moving ? s : 0, dir: [b[0] - a[0], b[1] - a[1]], f: FACE[l.to] };
   }
 
-  const amt = (e, t, r = 1.5) => clamp((t - e.start) / r) * clamp((e.start + e.dur - t) / r);
-  function dist(e, t) { const wt = e.p.wait || 0, x = Math.max(0, t - e.start - wt), v = e.p.look === 'calm' ? 7 : 15, a = 5, D = e.dur - wt, b = e.p.stop ? 9 : 0; let s = x < a ? v * x * x / (2 * a) : v * (x - a / 2); if (b && x > D - b) { const y = Math.min(x - (D - b), b); s = v * (D - b - a / 2) + v * (y - y * y / (2 * b)); } return s; }
+  const amt = (e, t, r = 1.5) => (e.start <= 0 ? 1 : clamp((t - e.start) / r)) * clamp((e.start + e.dur - t) / r);
+  function dist(e, t) { const wt = e.p.wait || 0, x = Math.max(0, t - e.start - wt), v = e.p.look === 'calm' ? 7 : 15, a = 5, D = e.dur - wt - (e.p.hold || 0), b = e.p.stop ? 9 : 0; let s = x < a ? v * x * x / (2 * a) : v * (x - a / 2); if (b && x > D - b) { const y = Math.min(x - (D - b), b); s = v * (D - b - a / 2) + v * (y - y * y / (2 * b)); } return s; }
 
   const SPOTS = { path: [0, -4.1, 0, -4.1, .5], car: [0, -.2, 0, -.1, .62], left: [1.9, -1.2, 2.7, -1.3, .52], right: [-1.9, -1.2, -2.7, -1.3, .52], back: [0, -3.7, 0, -4, .55] };
   const AZ = { N: -.0001, NE: Math.PI / 4, E: Math.PI / 2, SE: Math.PI * .75, S: Math.PI, D: -Math.PI * .75, W: -Math.PI / 2, NW: -Math.PI / 4 };
@@ -179,7 +179,7 @@ const Stage = !self.THREE ? { init(h, cb) { cb(new Error('3D')); }, update() {},
     new THREE.GLTFLoader().parse(GLB, '', g => {
       root = g.scene; const map = { 'Wall_N': 'N', 'Wall_E': 'E', 'Wall_S': 'S', 'Wall_W': 'W', 'Corner_NE': 'NE', 'Corner_NW': 'NW', 'Corner_SE': 'SE', 'Entrance_Leaf_West': 'D', 'Entrance_Leaf_South': 'D' }; cars.beacon = []; const found = [];
       root.traverse(o => { let a = o, key; while (a && !key) { key = Object.keys(map).find(k => (a.name || '').startsWith(k)); if (!key && NAMES.includes(a.name)) found.push([a.name, a, o]); a = a.parent; }
-        if (o.isMesh) { const m = o.material; if (key) { const id = map[key], s = surf[id] = surf[id] || { mats: [], u: null }; if (m.name === 'Pod_wall_inside' || (id === 'D' && m.name.startsWith('Entrance acoustic leaf'))) { if (!s.pm) { s.pm = projMat(m); s.u = s.pm.userData.u; s.mats.push(s.pm); } o.material = s.pm; } else { o.material = dress(m.clone()); s.mats.push(o.material); } }
+        if (o.isMesh) { const m = o.material; if (/^Entrance (hardware|closer)/.test(m.name)) { o.visible = false; return; } if (key) { const id = map[key], s = surf[id] = surf[id] || { mats: [], u: null }; if (m.name === 'Pod_wall_inside' || (id === 'D' && m.name.startsWith('Entrance acoustic leaf'))) { if (!s.pm) { s.pm = projMat(m); s.u = s.pm.userData.u; s.mats.push(s.pm); } o.material = s.pm; } else { o.material = dress(m.clone()); s.mats.push(o.material); } }
           else if (/Entrance/.test(o.name) || /Entrance/.test(o.parent.name)) { o.material = dress(m.clone()); if (m.name === 'Pod_wall_inside') o.material.color.multiplyScalar(.3); (surf.D = surf.D || { mats: [], u: null }).mats.push(o.material); }
           if (/blue/.test(m.name) && /Beacon/.test(m.name)) { cars.beacon.push(o.material); } if (/glass/.test(m.name)) { m.opacity = .16; m.depthWrite = false; } if (m.name === 'Pod_floor') { m.color.multiplyScalar(.62); dress(m); } } });
       leaves.W = root.getObjectByName('Entrance_Leaf_West'); leaves.S = root.getObjectByName('Entrance_Leaf_South');

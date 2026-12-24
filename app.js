@@ -27,8 +27,8 @@ function checks() { const o = [], E = A.abs, end = e => e.start + e.dur, vis = E
   const P = E.filter(e => e.tr === 'projection'), D = E.filter(e => e.tr === 'doors');
   for (const e of P) { if (e.p.look === 'drive' || e.p.look === 'calm') { const k = [e.start + 3, e.start + e.dur / 2, end(e) - 3].find(s => where(s) !== 'car'); if (k !== undefined) o.push([e.id, 'The drive plays while visitors are out of the car', e.name, k]); }
     if (!(e.p.walls || []).length) o.push([e.id, 'This projection has no walls', e.name, e.start]);
-    for (const d of D) if (hit(e, d) > 2) o.push([e.id, 'Doors are open during a projection', 'Light gets into the pod: ' + e.name, Math.max(e.start, d.start) + 1]); }
-  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) if (hit(P[i], P[j]) > 4 && P[i].p.look !== 'garage' && (P[i].p.walls || []).some(w => (P[j].p.walls || []).includes(w))) o.push([P[j].id, 'Two projections share a wall', P[i].name + ' and ' + P[j].name, P[j].start + 1]);
+    if (!/^(garage|home)$/.test(e.p.look)) for (const d of D) if (hit(e, d) > 2) o.push([e.id, 'Doors are open during a projection', 'Light gets into the pod: ' + e.name, Math.max(e.start, d.start) + 1]); }
+  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) if (hit(P[i], P[j]) > 4 && ![P[i], P[j]].some(x => /^(garage|home|station)$/.test(x.p.look)) && (P[i].p.walls || []).some(w => (P[j].p.walls || []).includes(w))) o.push([P[j].id, 'Two projections share a wall', P[i].name + ' and ' + P[j].name, P[j].start + 1]);
   const R = E.filter(e => e.tr === 'radio'); for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) if (hit(R[i], R[j]) > 1) o.push([R[j].id, 'Two radio calls overlap', R[i].name + ' and ' + R[j].name, R[j].start]);
   for (const e of E) if (end(e) > A.total + 1) o.push([e.id, 'Runs past the end', e.name, A.total - 1]); return o; }
 
