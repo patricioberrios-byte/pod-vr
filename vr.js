@@ -7,7 +7,7 @@ let A = null, P = [], t = 0, playing = false, speed = 1, rig, R, cam;
 function calc(d) { let x = 0; const st = {}; P = d.phases.map(p => { st[p.id] = x; x += p.dur; return { ...p, start: st[p.id] }; }); A = { total: x, abs: d.events.filter(e => e.ph in st).map(e => ({ ...e, p: e.p || {}, start: st[e.ph] + e.at })).sort((a, b) => a.start - b.start) }; Sound.prep(A.abs); }
 const phase = () => [...P].reverse().find(p => p.start <= t) || P[0];
 function seek(x) { t = clamp(x, 0, A.total); jump = true; push(); }
-let told = 0; function push() { used = new Set(); Stage.update(A, t, playing, speed); rest(); if (inVR) { const n = performance.now(); if (n - told < 1000) return; told = n; } $('now').textContent = mm(t) + '  ' + phase().name; $('seek').value = t; $('play').textContent = playing ? 'Pause' : 'Play'; const u = Play.caption(A.abs, t, true), c = u ? u.who + ': ' + u.text : ''; if ($('cap').dataset.c !== c) { $('cap').dataset.c = c; $('cap').textContent = ''; if (c) { const s = document.createElement('span'); s.textContent = c; s.className = u.kind; $('cap').append(s); } } }
+let told = 0; function push() { used = new Set(); Stage.update(A, t, playing, speed); rest(); if (inVR) { const n = performance.now(); if (n - told < 1000) return; told = n; } $('now').textContent = mm(t) + '  ' + phase().name; $('seek').value = t; $('play').textContent = playing ? 'Pause' : 'Play'; const u = capsOn && Play.caption(A.abs, t, true), c = u ? u.who + ': ' + u.text : ''; if ($('cap').dataset.c !== c) { $('cap').dataset.c = c; $('cap').textContent = ''; if (c) { const s = document.createElement('span'); s.textContent = c; s.className = u.kind; $('cap').append(s); } } }
 const caption = () => { const q = Play.caption(A.abs, t); return q ? q.who + ': ' + q.text : ''; };
 const how = m => { if (m) Play.mode = m; for (const b of $('how').children) b.classList.toggle('on', b.dataset.m === Play.mode); if (A) push(); };
 const toggle = () => { playing = !playing; if (playing) Sound.unlock(); if (playing && t >= A.total - .1) seek(0); push(); };
@@ -29,7 +29,7 @@ function start(d, glb) {
 }
 
 // ---- VR
-let seat = 0, follow = true, tall = 0, capsOn = true, jump = false, fade = 0, fadeTo = null, place = '', aim = null, hover = null, inVR = false;
+let seat = 0, follow = true, tall = 0, capsOn = false, jump = false, fade = 0, fadeTo = null, place = '', aim = null, hover = null, inVR = false;
 let panel, pc, cap, cc, black, mark, lines = [];
 const eyeOf = i => { const [u, v] = Stage.SEAT[i]; return Stage.w(u, i < 2 ? .1 : v - .02, i < 2 ? 1.18 : 1.2); };
 function board(w, h, W, H) { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = new THREE.CanvasTexture(c); x.encoding = THREE.sRGBEncoding; x.generateMipmaps = false; x.minFilter = THREE.LinearFilter; const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: x, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false })); m.renderOrder = 50; m.userData = { g: c.getContext('2d'), x, W, H, key: '' }; return m; }
