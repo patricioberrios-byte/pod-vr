@@ -12,8 +12,8 @@ const phaseAt = s => { for (const p of S.phases) if (s < A.st[p.id] + p.dur) ret
 function change(fn, key) { const before = JSON.stringify(S); fn(); const after = JSON.stringify(S); if (before === after) { draw(); return; } const l = undo[undo.length - 1]; if (key && l && l.key === key && Date.now() - l.at < 1200) l.at = Date.now(); else undo.push({ s: before, key, at: Date.now() }); if (undo.length > 100) undo.shift(); redo = []; calc(); t = Math.min(t, A.total); draw(); store(); }
 function step(from, to) { const u = from.pop(); if (!u) return; to.push({ s: JSON.stringify(S) }); S = JSON.parse(u.s); if (sel && !S.events.some(e => e.id === sel) && !S.phases.some(p => p.id === sel)) sel = null; calc(); t = Math.min(t, A.total); draw(); store(); }
 function place(e, start) { start = clamp(Math.round(start), 0, Math.max(0, A.total - 1)); const p = phaseAt(start); e.ph = p.id; e.at = start - A.st[p.id]; }
-// Stretching a phase: what fills it stretches along, what sits near the end stays near the end.
-function setPhaseDur(p, d) { d = clamp(Math.round(d), 5, 1800); const o = p.dur, k = d - o; if (!k) return; for (const e of S.events) { if (e.ph !== p.id) continue; const end = e.at + e.dur; if (end >= o - 26 && e.at < o * .4) e.dur = Math.max(1, e.dur + k); else if (e.at + e.dur / 2 > o * .5) e.at = Math.max(0, e.at + k); else if (end > d) e.dur = Math.max(1, d - e.at); if (e.at >= d) e.at = Math.max(0, d - e.dur); } p.dur = d; }
+// Stretching a phase: everything in it stretches along, in proportion.
+function setPhaseDur(p, d) { d = clamp(Math.round(d), 5, 1800); if (d === p.dur) return; retime(S.events.filter(e => e.ph === p.id), p.dur, d); p.dur = d; }
 function movePhase(p, i) { const a = S.phases; a.splice(a.indexOf(p), 1); a.splice(clamp(i, 0, a.length), 0, p); }
 function dropPhase(id) { if (S.phases.length < 2) return; S.events = S.events.filter(e => e.ph !== id); S.phases = S.phases.filter(p => p.id !== id); }
 function addPhase(kind, after) { let k = kind; const n = S.phases.filter(p => p.kind === kind).length + 1; if (kind === 'ride') k = n % 2 ? 'ride1' : 'ride2'; if (kind === 'case') k = ['case1', 'case2', 'case3'][(n - 1) % 3]; const r = strip(PHASES[k]()); if (kind === 'ride') r.phase.name = 'Ride ' + n; if (kind === 'case') r.phase.name = 'Case ' + n; S.phases.splice(S.phases.findIndex(p => p.id === after) + 1, 0, r.phase); S.events.push(...r.events); sel = r.phase.id; }
@@ -131,7 +131,7 @@ $('views').onclick = e => { const b = e.target.closest('button'); if (!b) return
 for (const [k, n] of Object.entries(Play.MODES)) { const b = document.createElement('button'); b.textContent = n; b.dataset.m = k; b.onclick = () => { Play.mode = k; how(); head(); Stage.update(A, t, playing, speed); }; $('how').append(b); }
 function how() { for (const b of $('how').querySelectorAll('button')) { b.classList.toggle('on', b.dataset.m === Play.mode); b.setAttribute('aria-pressed', b.dataset.m === Play.mode); } } how();
 new ResizeObserver(() => $('stage').classList.toggle('low', $('stage').clientHeight < 340)).observe($('stage'));
-$('more').onclick = () => { const m = $('menu'); m.hidden = !m.hidden; armed = false; $('reset').textContent = 'Start over from the 20 min plan'; $('more').setAttribute('aria-expanded', !m.hidden); };
+$('more').onclick = () => { const m = $('menu'); m.hidden = !m.hidden; armed = false; $('reset').textContent = 'Start over from the starting run'; $('more').setAttribute('aria-expanded', !m.hidden); };
 addEventListener('pointerdown', e => { if (!e.target.closest('#menu,#more')) $('menu').hidden = true; if (!e.target.closest('#pop')) $('pop')?.remove(); }, true);
 $('snapB').onclick = () => { snap = !snap; draw(); };
 $('reset').onclick = () => { if (!armed) { armed = true; $('reset').textContent = 'Tap again to replace everything'; return; } armed = false; $('menu').hidden = true; sel = null; change(() => S = makeDefault()); fit(); };
