@@ -24,7 +24,7 @@ const Remote = (() => {
     const open = async n => { const b = await get(n), k = await crypto.subtle.importKey('raw', await crypto.subtle.decrypt('RSA-OAEP', rsa, b.slice(0, 256)), 'AES-GCM', false, ['decrypt']); return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(256, 268) }, k, b.slice(268)); };
     const js = (src, text) => new Promise((ok, no) => { const s = document.createElement('script'); if (text) { s.textContent = text; document.body.append(s); ok(); } else { s.src = APP.files[src]; s.onload = ok; s.onerror = () => no(new Error(src)); document.body.append(s); } });
     const [data, glb, snd, map, html] = await Promise.all([open('data.bin'), open('pod.bin'), open('sfx.bin'), get('sfx.json', 'json'), get(VR ? 'view.html' : 'edit.html', 'text'), js('three.min.js').then(() => js('GLTFLoader.js')).then(() => js('OrbitControls.js')), Remote.open(mine.t)]);
-    self.GLB = glb; self.SFXB = snd; self.SFXM = map; await js('', new TextDecoder().decode(data));
+    self.GLB = glb; self.SFXB = snd; self.SFXM = map; self.VOX = APP.files['vox.bin'] ? open('vox.bin').catch(() => null) : null; await js('', new TextDecoder().decode(data));
     const d = document.createElement('div'); d.innerHTML = html; wait.remove(); document.body.prepend(...d.childNodes);
     self.goto = m => location.search = '?v=' + m;
     await js('mood.js'); await js(VR ? 'stage-vr.js' : 'stage-edit.js'); await js('sound.js'); await js(VR ? 'vr.js' : 'app.js');

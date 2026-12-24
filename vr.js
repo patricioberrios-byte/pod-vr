@@ -20,7 +20,7 @@ Stage.video = (e, now) => { const id = e.p.vid; if (!id) return null; used.add(i
 const rest = () => { for (const [id, v] of vids) if (v.el && !used.has(id) && !v.el.paused) v.el.pause(); };
 
 function start(d, glb) {
-  Sound.spatial = true; Sound.load(SFXB, SFXM); $('toEdit').onclick = () => goto('edit');
+  Sound.spatial = true; Sound.load(SFXB, SFXM); Sound.more(VOX); $('toEdit').onclick = () => goto('edit');
   calc(d); $('seek').max = A.total;
   Stage.init($('stage'), glb, e => { if (e) { $('msg').textContent = 'The model didn\u2019t load.'; return; } t = 0; push(); setup(); Remote.onSnapshot(s => { if (s.exists) fresh(s.data()); }); });
   for (const [k, n] of Object.entries(Play.MODES)) { const b = document.createElement('button'); b.textContent = n; b.dataset.m = k; b.onclick = () => how(k); $('how').append(b); } how();

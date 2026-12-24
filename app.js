@@ -17,7 +17,7 @@ function setPhaseDur(p, d) { d = clamp(Math.round(d), 5, 1800); const o = p.dur,
 function movePhase(p, i) { const a = S.phases; a.splice(a.indexOf(p), 1); a.splice(clamp(i, 0, a.length), 0, p); }
 function dropPhase(id) { if (S.phases.length < 2) return; S.events = S.events.filter(e => e.ph !== id); S.phases = S.phases.filter(p => p.id !== id); }
 function addPhase(kind, after) { let k = kind; const n = S.phases.filter(p => p.kind === kind).length + 1; if (kind === 'ride') k = n % 2 ? 'ride1' : 'ride2'; if (kind === 'case') k = ['case1', 'case2', 'case3'][(n - 1) % 3]; const r = strip(PHASES[k]()); if (kind === 'ride') r.phase.name = 'Ride ' + n; if (kind === 'case') r.phase.name = 'Case ' + n; S.phases.splice(S.phases.findIndex(p => p.id === after) + 1, 0, r.phase); S.events.push(...r.events); sel = r.phase.id; }
-const PRE = { visitors: ['New action', 30, { place: 'car' }], doors: ['Doors open', 30, {}], projection: ['New projection', 60, { look: 'drive', walls: [...FRONT], cover: 'full', stop: true }], light: ['New light', 30, { look: 'car' }], sound: ['New sound', 30, {}], radio: ['New radio call', 6, { who: 'dispatch' }], voices: ['New line', 5, { who: 'team' }], tablets: ['New task', 40, { ui: 'report' }] };
+const PRE = { visitors: ['New action', 30, { place: 'car' }], doors: ['Doors open', 30, {}], projection: ['New projection', 60, { look: 'drive', walls: [...FRONT], cover: 'full', stop: true }], light: ['New light', 30, { look: 'car' }], sound: ['New sound', 30, {}], radio: ['New radio call', 6, { who: 'dispatch' }], voices: ['New line', 5, { who: 'curb' }], tablets: ['New task', 40, { ui: 'report' }] };
 function addEvent(tr, at) { const [name, dur, p] = PRE[tr]; change(() => { const e = ev(tr, name, 0, dur, '', clone(p)); place(e, at); S.events.push(e); sel = e.id; }); full = true; panel(); show(sel); }
 
 // ---- checks: things that clash in the pod
@@ -123,7 +123,7 @@ $('play').onclick = toggle; $('speed').onchange = e => { speed = +e.target.value
 $('prev').onclick = () => { const s = S.phases.map(p => A.st[p.id]).filter(x => x < t - 1).pop(); seek(s ?? 0); follow(); }; $('next').onclick = () => { const s = S.phases.map(p => A.st[p.id]).find(x => x > t + .5); seek(s ?? A.total); follow(); };
 $('total').onclick = () => { info = sel ? true : !info; sel = null; full = false; pk = ''; draw(); };
 const muteIcon = () => { $('mute').innerHTML = `<svg class="i"><path d="M3 8v4h3l4 3.5V4.5L6 8z"/>${Sound.muted ? '<path d="m13 8 4 4M17 8l-4 4"/>' : '<path d="M13 7.5a4 4 0 0 1 0 5M15.5 5a7.5 7.5 0 0 1 0 10"/>'}</svg>`; $('mute').setAttribute('aria-label', Sound.muted ? 'Turn sound on' : 'Mute'); $('mute').setAttribute('aria-pressed', Sound.muted); };
-$('mute').onclick = () => { Sound.setMuted(!Sound.muted); muteIcon(); }; muteIcon(); Sound.load(SFXB, SFXM); $('mute').hidden = false; $('toVR').onclick = () => goto('vr');
+$('mute').onclick = () => { Sound.setMuted(!Sound.muted); muteIcon(); }; muteIcon(); Sound.load(SFXB, SFXM); Sound.more(VOX); $('mute').hidden = false; $('toVR').onclick = () => goto('vr');
 $('undo').onclick = () => step(undo, redo); $('redo').onclick = () => step(redo, undo);
 $('views').onclick = e => { const b = e.target.closest('button'); if (!b) return; for (const x of $('views').children) x.classList.toggle('on', x === b); Stage.setView(b.dataset.v); };
 // How the team acts: the same run, three ways.
