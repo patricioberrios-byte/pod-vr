@@ -8,9 +8,9 @@ const Stage = (() => {
   const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
 
   const GLSL = `
-  uniform float uDrive,uGlow,uVid,uS,uCover,uVAz,uVHalf,uVAsp; uniform vec3 uEye,uVEye,uGlowC; uniform sampler2D uTex,uPano; uniform float uPH; varying vec3 vWP;
+  uniform vec3 uTint,uShade; uniform float uDuo; vec3 grade(vec3 c){ if(uDuo<.5) return c; float l=dot(c,vec3(.3,.55,.15)); l=l*l*(1.9-.55*min(l,1.6))*1.5; return mix(c*uTint*l*1.6, uShade*(.25+.75*smoothstep(0.,.25,l))+uTint*l, .72); } uniform float uDrive,uGlow,uVid,uS,uCover,uVAz,uVHalf,uVAsp; uniform vec3 uEye,uVEye,uGlowC; uniform sampler2D uTex,uPano; uniform float uPH; varying vec3 vWP;
   vec3 projected(){ vec3 o=vec3(0.); float band=uCover>.5?smoothstep(.45,.7,vWP.y)*(1.-smoothstep(1.85,2.1,vWP.y)):smoothstep(0.,.06,vWP.y)*(1.-smoothstep(2.9,3.,vWP.y));
-    if(uDrive>.001){ vec3 r=vWP-uEye; float az=atan(r.x,-r.z)-.78539816; az=mod(az+3.14159265,6.2831853)-3.14159265; vec2 uv=vec2(az/uPH*.5+.5,(r.y/length(r.xz)+.5)/1.25); vec3 c=texture2D(uPano,uv).rgb; o+=c*c*2.*uDrive*band*1.25; }
+    if(uDrive>.001){ vec3 r=vWP-uEye; float az=atan(r.x,-r.z)-.78539816; az=mod(az+3.14159265,6.2831853)-3.14159265; vec2 uv=vec2(az/uPH*.5+.5,(r.y/length(r.xz)+.5)/1.25); vec3 c=texture2D(uPano,uv).rgb; o+=grade(c*c*2.)*uDrive*band*1.25; }
     if(uVid>.001){ vec3 r=vWP-uVEye; float az=atan(r.x,-r.z)-uVAz; az=mod(az+3.14159265,6.2831853)-3.14159265; float len=length(r.xz); vec2 uv=vec2(az/uVHalf*.5+.5,.5+(r.y/len)/(uVHalf*2.*uVAsp)); if(uv.x>0.&&uv.x<1.&&uv.y>0.&&uv.y<1.) o+=pow(texture2D(uTex,uv).rgb,vec3(2.2))*uVid*band*1.05; }
     o+=uGlowC*uGlow*(.35+.65*exp(-vWP.y*.8)); return o; }`;
 
@@ -37,7 +37,7 @@ const Stage = (() => {
   const lam = (m, o = {}) => { const n = new THREE.MeshLambertMaterial({ color: m.color, map: m.map, transparent: m.transparent, opacity: m.opacity, side: m.side, depthWrite: m.depthWrite, ...o }); n.name = m.name; return n; };
   function projMat(src) {
     const m = lam(src); m.color.multiplyScalar(src.name === 'Pod_wall_inside' ? .3 : .6);
-    m.userData.u = { uDrive: { value: 0 }, uGlow: { value: 0 }, uVid: { value: 0 }, uS: { value: 0 }, uCover: { value: 0 }, uEye: { value: eye }, uVEye: { value: eye.clone() }, uVAz: { value: 0 }, uVHalf: { value: 1.13 }, uVAsp: { value: .5625 }, uGlowC: { value: new THREE.Color(.1, .1, .16) }, uTex: { value: blank }, uPano: pano.tex, uPH: pano.ph };
+    m.userData.u = { uTint: { value: new THREE.Color(1, 1, 1) }, uShade: { value: new THREE.Color(0, 0, 0) }, uDuo: { value: 0 }, uDrive: { value: 0 }, uGlow: { value: 0 }, uVid: { value: 0 }, uS: { value: 0 }, uCover: { value: 0 }, uEye: { value: eye }, uVEye: { value: eye.clone() }, uVAz: { value: 0 }, uVHalf: { value: 1.13 }, uVAsp: { value: .5625 }, uGlowC: { value: new THREE.Color(.1, .1, .16) }, uTex: { value: blank }, uPano: pano.tex, uPH: pano.ph };
     m.onBeforeCompile = s => { Object.assign(s.uniforms, m.userData.u, Mood.U);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <project_vertex>', '#include <project_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL + Mood.GLSL).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=projected()+wash(vWP);'); };
@@ -80,8 +80,11 @@ const Stage = (() => {
 
   // People: low poly figures. Vest is painted on, sitting and walking bend the legs.
   const SEAT = [[.38, .12], [-.38, .12], [.38, -.78], [-.38, -.78]], NAMES = ['Dad', 'Mom', 'Kid_12', 'Kid_8'];
-  const SPOT = { out: [[.4, -7.6], [-.5, -7.9], [.7, -8.5], [-.2, -8.7]], inside: [[.55, -4.1], [-.5, -4.2], [.75, -4.75], [-.35, -4.9]], left: [[2.05, -2.0], [2.35, -.75], [3.35, -1.35], [2.8, -1.45]], right: [[-2.35, -.75], [-2.05, -2.0], [-3.35, -1.35], [-2.8, -1.45]], back: [[.75, -3.45], [-.75, -3.45], [.3, -4.1], [-.4, -4.3]] };
-  const FACE = { out: [0, -5], inside: [0, 0], left: [4.1, .5], right: [-4.1, .5], back: [0, -7], car: [0, 9] };
+  const SPOT = { out: [[.4, -7.6], [-.5, -7.9], [.7, -8.5], [-.2, -8.7]], inside: [[.55, -4.1], [-.5, -4.2], [.75, -4.75], [-.35, -4.9]], left: [[2.05, -2.0], [2.35, -.75], [3.35, -1.35], [2.8, -1.45]], right: [[-2.35, -.75], [-2.05, -2.0], [-3.35, -1.35], [-2.8, -1.45]], back: [[.75, -3.45], [-.75, -3.45], [.3, -4.1], [-.4, -4.3]],
+    front: [[1.6, 1.95], [-1.6, 1.95], [2.1, 1.05], [-2.1, 1.05]], street: [[2.25, .35], [2.95, -.5], [1.75, 1.1], [3.5, -1.3]],
+    doorR: [[-1.0, -4.15], [-.75, -3.5], [-1.55, -3.6], [-.35, -4.05]], doorL: [[.75, -3.5], [1.0, -4.15], [.35, -4.05], [1.55, -3.6]],
+    rl: [[2.1, -2.2], [2.6, -2.45], [1.95, -2.95], [2.75, -1.6]], fl: [[2.7, -.2], [3.3, -.9], [2.1, .6], [3.6, -.35]], fr: [[-2.7, -.2], [-3.3, -.9], [-2.1, .6], [-3.6, -.35]], rr: [[-2.1, -2.2], [-2.6, -2.45], [-1.95, -2.95], [-2.75, -1.6]] };
+  const FACE = { out: [0, -5], inside: [0, 0], left: [4.1, .5], right: [-4.1, .5], back: [0, -7], car: [0, 9], front: [0, 4.4], street: [2.7, 1.75], doorR: [-2.05, -4.81], doorL: [2.05, -4.81], rl: [3.45, -3.4], fl: [4.25, .2], fr: [-4.2, .3], rr: [-3.45, -3.4] };
   const side = pl => pl === 'left' ? 1 : pl === 'right' ? -1 : 0;
   function pose(p, sit, stride) {
     const a = p.base, b = p.geo.attributes.position, hip = p.h * .49, knee = p.h * .26;
@@ -91,19 +94,18 @@ const Stage = (() => {
       b.setXYZ(i, x, y, z); }
     b.needsUpdate = true; p.geo.computeVertexNormals();
   }
-  // Turns the visitor events into walking legs per person.
+  // Shortest way from a to b without walking through the car.
+  const CORNER = [[1.6, 2.85], [-1.6, 2.85], [-1.6, -2.95], [1.6, -2.95]];
+  function free(a, b) { for (let i = 1; i < 24; i++) { const k = i / 24, u = a[0] + (b[0] - a[0]) * k, v = a[1] + (b[1] - a[1]) * k; if (Math.abs(u) < 1.22 && v > -2.72 && v < 2.6) return false; } return true; }
+  function way(a, b) { if (free(a, b)) return [a, b]; const N = [a, b, ...CORNER], D = N.map(() => 1e9), from = [], done = []; D[0] = 0; for (;;) { let i = -1; N.forEach((_, k) => { if (!done[k] && D[k] < 1e9 && (i < 0 || D[k] < D[i])) i = k; }); if (i < 0) return [a, b]; if (i === 1) break; done[i] = 1; N.forEach((n, k) => { if (done[k] || !free(N[i], n)) return; const d = D[i] + Math.hypot(n[0] - N[i][0], n[1] - N[i][1]); if (d < D[k]) { D[k] = d; from[k] = i; } }); } const o = []; for (let k = 1; k !== undefined; k = from[k]) o.unshift(N[k]); return o; }
+  // Turns the visitor events into walking legs per person. p.split sends each of the four somewhere else.
   function plan(evs) {
-    for (let i = 0; i < people.length; i++) { const p = people[i]; p.legs = []; let pl = 'out', pos = SPOT.out[i];
-      for (const e of evs) { if (e.p.place === pl) continue; const to = e.p.place, last = p.legs[p.legs.length - 1]; let from = pos, sd = pl === 'car' ? (i % 2 ? -1 : 1) : side(pl);
-        const pts = [], t0 = e.start + i * .9; let inCar = pl === 'car';
-        if (last && last.t1 > t0) { const c = at(p, t0); from = [c.u, c.v]; sd = Math.abs(from[0]) > 1.4 ? Math.sign(from[0]) : 0; inCar = false; }
-        pts.push(from); const mySide = i % 2 ? -1 : 1, door = v => [mySide * 1.4, v]; if (inCar) pts.push(door(SEAT[i][1]));
-        const ts = to === 'car' ? mySide : side(to); if (sd !== ts) { if (sd) pts.push([sd * 1.75, -2.75]); if (ts) pts.push([ts * 1.75, -2.75]); }
-        if (to === 'out' || pl === 'out') pts.push([mySide * .35, -5.8]); if (to === 'car') pts.push(door(SEAT[i][1]));
-        // doorway comes first when walking in
-        if (pl === 'out') { const k = pts.findIndex(a => a[1] === -5.8); const d = pts.splice(k, 1)[0]; pts.splice(1, 0, d); }
-        const end = to === 'car' ? SEAT[i] : SPOT[to][i]; pts.push(end); let L = 0; const cum = [0]; for (let k = 1; k < pts.length; k++) { L += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); cum.push(L); }
-        p.legs.push({ t0, t1: t0 + Math.max(.5, Math.min(L / .95, e.dur - i * .9)), pts, cum, L, from: inCar ? 'car' : pl, to }); pl = to; pos = end; } }
+    for (let i = 0; i < people.length; i++) { const p = people[i]; p.legs = []; let pl = 'out', pos = SPOT.out[i]; const mySide = i % 2 ? -1 : 1, door = [mySide * 1.4, SEAT[i][1]];
+      for (const e of evs) { const to = (e.p.split && SPOT[e.p.split[i]] && e.p.split[i]) || e.p.place; if (to === pl) continue; const last = p.legs[p.legs.length - 1], t0 = e.start + i * .9; let from = pos, inCar = pl === 'car';
+        if (last && last.t1 > t0) { const c = at(p, t0); from = [c.u, c.v]; inCar = false; }
+        const pts = [from], go = b => pts.push(...way(pts[pts.length - 1], b).slice(1)); if (inCar) pts.push(door); if (to === 'out' || pl === 'out') go([mySide * .35, -5.8]);
+        if (to === 'car') { go(door); pts.push(SEAT[i]); } else go(SPOT[to][i]); let L = 0; const cum = [0]; for (let k = 1; k < pts.length; k++) { L += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); cum.push(L); }
+        p.legs.push({ t0, t1: t0 + Math.max(.5, Math.min(L / 1.1, e.dur - i * .9)), pts, cum, L, from: inCar ? 'car' : pl, to }); pl = to; pos = pts[pts.length - 1]; } }
   }
   function at(p, t) {
     let l = null; for (const k of p.legs) if (k.t0 <= t) l = k; if (!l) { const s = SPOT.out[p.i]; return { u: s[0], v: s[1], place: 'out', sit: 0, move: 0, f: FACE.out }; }
@@ -114,10 +116,11 @@ const Stage = (() => {
   }
 
   const amt = (e, t, r = 1.5) => clamp((t - e.start) / r) * clamp((e.start + e.dur - t) / r);
-  function dist(e, t) { const x = t - e.start, v = e.p.look === 'calm' ? 7 : 15, a = 5, D = e.dur, b = e.p.stop ? 9 : 0; let s = x < a ? v * x * x / (2 * a) : v * (x - a / 2); if (b && x > D - b) { const y = Math.min(x - (D - b), b); s = v * (D - b - a / 2) + v * (y - y * y / (2 * b)); } return s; }
+  function dist(e, t) { const wt = e.p.wait || 0, x = Math.max(0, t - e.start - wt), v = e.p.look === 'calm' ? 7 : 15, a = 5, D = e.dur - wt, b = e.p.stop ? 9 : 0; let s = x < a ? v * x * x / (2 * a) : v * (x - a / 2); if (b && x > D - b) { const y = Math.min(x - (D - b), b); s = v * (D - b - a / 2) + v * (y - y * y / (2 * b)); } return s; }
 
   const SPOTS = { path: [0, -4.1, 0, -4.1, .5], car: [0, -.2, 0, -.1, .62], left: [1.9, -1.2, 2.7, -1.3, .52], right: [-1.9, -1.2, -2.7, -1.3, .52], back: [0, -3.7, 0, -4, .55] };
   const AZ = { N: -.0001, NE: Math.PI / 4, E: Math.PI / 2, SE: Math.PI * .75, S: Math.PI, D: -Math.PI * .75, W: -Math.PI / 2, NW: -Math.PI / 4 };
+  const TINT = { warm: [[1.35, .62, .12], [.05, .014, .004]], red: [[1.35, .1, .3], [.035, .006, .085]], cold: [[.28, .75, 1.05], [.004, .02, .04]] };
   const MAIN = ['N', 'E', 'W', 'S'], CX = { N: 285, E: 772, W: 700, S: 320 };
   function update(model, t, playing, speed) {
     S.model = model; S.t = t; S.playing = playing; S.speed = speed; dirty = true;
@@ -133,17 +136,18 @@ const Stage = (() => {
     if (leaves.W) { leaves.W.rotation.set(0, -Math.PI / 4 - k * Math.PI / 2, 0); leaves.S.rotation.set(0, -Math.PI / 4 + k * Math.PI / 2, 0); }
     // projection
     S.dist = 0;
-    for (const id in surf) { const u = surf[id].u; u.uDrive.value = u.uGlow.value = u.uVid.value = 0; } for (const id in vig) vig[id].on = 0; pano.on = pano.wide = false; let spill = 0, spillAz = .785, spillC = [.5, .55, .8], vid = null;
+    for (const id in surf) { const u = surf[id].u; u.uDrive.value = u.uGlow.value = u.uVid.value = 0; } for (const id in vig) vig[id].on = 0; pano.on = pano.wide = false; let spill = 0, spillAz = .785, spillC = [.5, .55, .8], vid = null, rk = 0, rm = null;
     for (const e of E) { if (e.tr !== 'projection') continue; const a = amt(e, t); if (a <= 0) continue; const look = e.p.look, W = e.p.walls || [], cover = e.p.cover === 'strip' ? 1 : 0; let sx = 0, sz = 0; for (const id of W) { sx += Math.sin(AZ[id]); sz += Math.cos(AZ[id]); } const az = Math.atan2(sx, sz); if (W.length) { spill = Math.max(spill, a); spillAz = az; }
       const mainW = MAIN.find(id => W.includes(id));
       for (const id of W) { const u = surf[id] && surf[id].u; if (!u) continue; u.uCover.value = cover;
-        if (look === 'drive' || look === 'calm') { S.dist = dist(e, t); u.uDrive.value = Math.max(u.uDrive.value, a); pano.s = dist(e, t); pano.on = true; if (!FRONT.includes(id)) pano.wide = true; }
-        else if (look === 'image') { }
+        if (look === 'drive' || look === 'calm') { const tn = TINT[e.p.tone]; u.uDuo.value = tn ? 1 : 0; if (tn) { u.uTint.value.setRGB(...tn[0]); u.uShade.value.setRGB(...tn[1]); } S.dist = dist(e, t); u.uDrive.value = Math.max(u.uDrive.value, a); pano.s = dist(e, t); pano.on = true; if (!FRONT.includes(id)) pano.wide = true; }
+        else if (look === 'image' || Scenes.is(look)) { }
         else if (look === 'video') { const v = Stage.video && Stage.video(e, t); if (v && v.tex) { u.uTex.value = v.tex; u.uVid.value = a; u.uVAz.value = az; u.uVAsp.value = v.asp; u.uVHalf.value = clamp(.42 + W.length * .24, .5, 2.8); const inCar = people[0] && people[0].s.sit > .5; u.uVEye.value.copy(inCar ? eye : new THREE.Vector3(4, 1.5, -4)); vid = v; } else u.uGlow.value = a * .5; }
         else { u.uGlow.value = Math.max(u.uGlow.value, a * (id === 'D' ? .16 : .02)); u.uGlowC.value.setRGB(...(look === 'crowd' ? [.20, .07, .06] : look === 'door' ? [.11, .075, .05] : [.10, .08, .05])); if (vig[id]) { vig[id].on = a; vig[id].look = look; vig[id].main = id === mainW; vig[id].cover = cover; vig[id].tt = t - e.start; } } }
-      spillC = look === 'crowd' ? [1, .4, .3] : look === 'door' || look === 'window' ? [1, .72, .42] : [.55, .62, .9]; }
+      if (Scenes.is(look)) { const o = Scenes.room(e, t); if (o.k * a > rk) { rk = o.k * a; rm = o; } } else spillC = look === 'crowd' ? [1, .4, .3] : look === 'door' || look === 'window' ? [1, .72, .42] : [.55, .62, .9]; }
     let drew = false; for (const id in vig) { const v = vig[id]; v.m.visible = v.on > 0; if (!v.on) v.key = ''; if (v.on > 0) { v.m.material.opacity = v.on * v.m.userData.ghost; const key = v.look + v.main + Math.round(v.tt * (S.speed > 3 ? 1 : 6)); if (key !== v.key && (!drew || !v.key)) { drew = true; v.key = key; drawVig(v.g, v.look, v.main, v.tt, CX[id]); if (v.cover) { v.g.globalCompositeOperation = 'source-over'; v.g.clearRect(0, 0, 1056, 160); v.g.clearRect(0, 400, 1056, 80); } v.tex.needsUpdate = true; } } }
     lights.spill.intensity = spill * (S.dist ? .5 : .16); lights.spill.color.setRGB(...spillC); lights.spill.position.set(4 + Math.sin(spillAz) * 1.7, 2.3, -4 - Math.cos(spillAz) * 1.7);
+    if (rm) { lights.spill.intensity = Math.max(lights.spill.intensity * .3, rk * 1.5); lights.spill.color.setRGB(...rm.c); lights.spill.position.set(4 + Math.sin(rm.az) * 1.9, 2.1, -4 - Math.cos(rm.az) * 1.9); }
     // light
     const L = {}; for (const e of E) if (e.tr === 'light') L[e.p.look] = Math.max(L[e.p.look] || 0, amt(e, t, 2));
     const want = { path: (L.path || 0) * 4, car: ((L.car || 0) + (L.path || 0) * .55) * 4, left: (L.left || 0) * 2.8, right: (L.right || 0) * 2.8, back: (L.back || 0) * 2.8 };
@@ -151,7 +155,7 @@ const Stage = (() => {
     for (const l of lights.pool) if (!top.includes(l.userData.n)) { l.userData.n = null; l.intensity = 0; }
     for (const n of top) { let l = lights.pool.find(x => x.userData.n === n); if (!l) { l = lights.pool.find(x => !x.userData.n); l.userData.n = n; const [u, v, tu, tv, a] = SPOTS[n]; l.position.copy(w(u, v, 4.6)); l.target.position.copy(w(tu, tv)); l.target.updateMatrixWorld(); l.angle = a; } l.intensity = want[n]; }
     Mood.light('path', (L.path || 0) * .16); Mood.light('car', Math.max(L.car || 0, (L.path || 0) * .5) * .16); for (const n of ['left', 'right', 'back']) Mood.light(n, (L[n] || 0) * .13);
-    Mood.show(E, t, amt, k, id => vig[id] ? vig[id].m.userData.ghost : R.xr.isPresenting ? 1 : surf[id] && surf[id].mats[0].opacity < 1 ? .3 : 1);
+    const gh = id => vig[id] ? vig[id].m.userData.ghost : R.xr.isPresenting ? 1 : surf[id] && surf[id].mats[0].opacity < 1 ? .3 : 1; Mood.show(E, t, amt, k, gh); Scenes.show(E, t, amt, k, gh, { playing: S.playing, hz: S.speed > 3 ? 2 : R.xr.isPresenting ? 7 : 10, max: R.xr.isPresenting ? 1 : 3, dist });
     const on = Mood.step({ E, t, door: k, L, amt, lights, AZ, s: S.dist || 0, over: !R.xr.isPresenting && (view === 'over' || view === 'top'), speed: S.speed, out: people.reduce((a, p) => a + clamp((-4.8 - p.s.v) / 1.8), 0) / Math.max(1, people.length), hall: R.xr.isPresenting ? k > .01 || S.headOut : view === 'team' && (k > .01 || people[0]?.s.v < -5.6) }); for (const m of cars.beacon || []) { m.emissive.setRGB(.05, .2, 1); m.emissiveIntensity = on * 3.5; }
     return vid;
   }
@@ -176,7 +180,7 @@ const Stage = (() => {
     lights.pool = [0, 1].map(() => { const l = new THREE.SpotLight('#ffe6bf', 0, 12, .5, .65, 1.2); scene.add(l, l.target); return l; });
     lights.all = new THREE.HemisphereLight('#cfdcff', '#3a3f4a', .13); scene.add(lights.all);
     lights.inn = new THREE.PointLight('#ffd9a0', 0, 2.2, 1.6); lights.inn.position.copy(w(0, -.2, 1.25)); lights.siren = new THREE.PointLight('#2a5cff', 0, 5.5, 1.6); lights.siren.position.copy(w(.4, -1.5, 1.85)); lights.spill = new THREE.PointLight('#99aaff', 0, 6, 1.5); lights.acc = new THREE.PointLight('#ff2a18', 0, 5.5, 1.6); scene.add(lights.inn, lights.siren, lights.spill, lights.acc);
-    Mood.init(scene, SPOTS);
+    Mood.init(scene, SPOTS); Scenes.init(scene);
     const ceil = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([[-4.1, 4.1], [4.1, 4.1], [4.1, -4.1], [-2.5, -4.1], [-4.1, -2.5]].map(p => new THREE.Vector2(p[0], -p[1])))), new THREE.MeshBasicMaterial({ color: '#000' })); ceil.rotation.x = Math.PI / 2; ceil.position.set(4, 3.001, -4); scene.add(ceil);
     pano.mat = new THREE.ShaderMaterial({ uniforms: { uS: { value: 0 }, uPH: pano.ph }, vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: STREET, depthTest: false, depthWrite: false, toneMapped: false }); pano.scene = new THREE.Scene(); pano.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), pano.mat)); pano.scene.children[0].frustumCulled = false; pano.cam = new THREE.Camera();
     addVig('N', 4, -7.985, 0); addVig('S', 4.4, -.015, Math.PI); addVig('W', .015, -4.4, Math.PI / 2); addVig('E', 7.985, -4, -Math.PI / 2); vig.S.m.scale.x = 5.8 / 6.6; vig.W.m.scale.x = 5.8 / 6.6; for (const k in vig) vig[k].m.userData.ghost = 1;

@@ -81,6 +81,7 @@ const Mood = (() => {
     for (const id in PATH) { const o = on[id]; let m = pics[id]; if (!o) { if (m) m.visible = false; continue; } if (!m) { m = pics[id] = new THREE.Mesh(strip(PATH[id]), new THREE.MeshBasicMaterial({ map: o[0], transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })); m.renderOrder = 1; scn.add(m); } if (m.material.map !== o[0]) m.material.map = o[0]; m.material.color.setScalar(o[1] * ghost(id) * (id === 'D' ? 1 - door : 1)); m.visible = true; } }
 
   // One moment of the show. o: events, t, door 0..1, L (light amounts), s (metres driven), amt, inside (eyes in the pod), view, lights, sit (someone in the car)
+  const LAMP = { city: [1, .55, .24], warm: [1, .55, .16], red: [1, .12, .42], cold: [.35, .6, 1] };
   let ph = 0, was = 0;
   function step(o) { const { E, t, door, L, amt, lights } = o, up = U.uUp.value, now = performance.now() / 1000, dt = clamp(now - was, 0, .1); was = now; for (const v of up) v.set(0, 0, 0);
     const add = (i, r, g, b, k) => { up[i].x += r * k; up[i].y += g * k; up[i].z += b * k; };
@@ -88,7 +89,8 @@ const Mood = (() => {
     let drive = 0, scene = 0, red = 0, ra = 0, n = 0; const acc = lights.acc; acc.intensity = 0;
     for (const e of E) { if (e.tr !== 'projection') continue; const a = amt(e, t); if (a <= 0) continue; const k = e.p.look, W = e.p.walls || [];
       if (k === 'drive' || k === 'calm') { drive = Math.max(drive, a); const c = o.s / 20, i = Math.floor(c), vp = 5.2 - (c - i) * 11, side = i % 2 ? 1 : -1, slow = o.speed > 1.5 ? 0 : 1, on = a * slow * bell(vp, 3.6); // street lamps passing overhead, front to back. Off when played faster: they'd flicker
-        for (const j of [3, 4, 5, 6, 7]) add(j, 1, .52, .2, .15 * a * slow * bell(UV[j] - vp, 1.5) * (j === 5 || (j < 5 ? -1 : 1) === side ? 1 : .35)); acc.color.setRGB(1, .6, .28); acc.intensity = on * 1.15; acc.position.copy(w(side * 1.9, vp, 2.5)); continue; }
+        for (const j of [3, 4, 5, 6, 7]) add(j, ...(LAMP[e.p.tone] || LAMP.city), .15 * a * slow * bell(UV[j] - vp, 1.5) * (j === 5 || (j < 5 ? -1 : 1) === side ? 1 : .35)); acc.color.setRGB(...(LAMP[e.p.tone] || LAMP.city)); acc.intensity = on * 1.15; acc.position.copy(w(side * 1.9, vp, 2.5)); continue; }
+      if (Scenes.is(k)) { const o = Scenes.room(e, t); for (const [j, r, g, b, m] of o.wash) add(j, r, g, b, m * a); continue; }
       if (k === 'video' || k === 'image' && !+e.p.by && !+e.p.red) continue; let sx = 0, sz = 0; for (const id of W) { sx += Math.sin(o.AZ[id]); sz += Math.cos(o.AZ[id]); } const F = Math.atan2(sx, sz); scene = Math.max(scene, a);
       const T = level(e, 'red', RED), r = a * T * (.3 + .7 * ease((t - e.start) / (e.dur * .7))); red = Math.max(red, r); ra = F;
       for (let j = 0; j < 8; j++) { const d = Math.abs(wrap(UAZ[j] - F)); add(j, 1, .06, .035, .30 * r * beat * (k === 'crowd' ? (d < 1.7 ? .8 : .05) : bell(d - 1.35, .55))); add(j, .10, .22, .85, .028 * a * breath * bell(d - 2.7, .7)); }
@@ -106,5 +108,5 @@ const Mood = (() => {
     if (door > .01 || o.out > .01) { lights.spill.color.setRGB(.82, .92, 1); lights.spill.intensity = Math.max(door, o.out * .8) * 1.7; lights.spill.position.copy(w(0, -7.3, 2.7)); }
     hall.visible = o.hall; return flash; }
   const light = (id, k) => { const b = beams[id]; if (!b) return; b.visible = k > .01; b.material.uniforms.k.value = k; };
-  return { GLSL, U, LEN, show, init, step, light, floorMat, outMat, MANY, RED, level, plan };
+  return { GLSL, U, LEN, PATH, strip, show, init, step, light, floorMat, outMat, MANY, RED, level, plan };
 })();
