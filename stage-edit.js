@@ -125,7 +125,7 @@ const Stage = !self.THREE ? { init(h, cb) { cb(new Error('3D')); }, update() {},
     if (S.planned !== model) { plan(E.filter(e => e.tr === 'visitors')); S.planned = model; }
     // people
     people.forEach((p, i) => { const s = at(p, t); p.s = s; const y = s.sit * -(p.h * .49 - .52) - 0; p.m.position.copy(w(s.u, s.v, s.sit ? y : 0)); const d = s.move ? s.dir : [s.f[0] - s.u, s.f[1] - s.v]; const ang = s.sit > .5 ? [0, 1] : d; const wx = -q * ang[0] + q * ang[1], wz = -q * ang[0] - q * ang[1]; p.m.rotation.set(0, Math.atan2(wx, wz), 0);
-      const st = s.move && !s.sit ? Math.sin(s.move * 4.6) : 0, key = s.sit.toFixed(2) + st.toFixed(2); if (p.key !== key) { p.key = key; pose(p, s.sit, st); } p.sh.visible = !s.sit; p.sh.position.set(p.m.position.x, .012, p.m.position.z); p.m.visible = !(view === 'car' && i === 0 && s.sit > .5) && !(view === 'team' && i === 0); });
+      const st = s.move && !s.sit ? Math.sin(s.move * 4.6) : 0, key = s.sit.toFixed(2) + st.toFixed(2); if (p.key !== key) { p.key = key; pose(p, s.sit, st); } p.sh.visible = !s.sit; p.sh.position.set(p.m.position.x, .012, p.m.position.z); p.m.visible = !(view === 'car' && i === 0 && s.sit > .5) && !(view === 'rear' && i === 2) && !(view === 'team' && i === 0); });
     // doors
     let k = 0; for (const e of E) if (e.tr === 'doors') k = Math.max(k, ease((t - e.start) / 2.5 + .001) * ease((e.start + e.dur - t) / 2.5)); S.door = k;
     if (leaves.W) { leaves.W.rotation.set(0, -Math.PI / 4 - k * Math.PI / 2, 0); leaves.S.rotation.set(0, -Math.PI / 4 + k * Math.PI / 2, 0); }
@@ -151,20 +151,20 @@ const Stage = !self.THREE ? { init(h, cb) { cb(new Error('3D')); }, update() {},
     const on = Mood.step({ E, t, door: k, L, amt, lights, AZ, s: S.dist || 0, over: (view === 'over' || view === 'top'), speed: S.speed, out: people.reduce((a, p) => a + clamp((-4.8 - p.s.v) / 1.8), 0) / Math.max(1, people.length), hall: view === 'team' && (k > .01 || people[0]?.s.v < -5.6) }); for (const m of cars.beacon || []) { m.emissive.setRGB(.05, .2, 1); m.emissiveIntensity = on * 3.5; }
     return vid;
   }
-  const VIEWS = { over: 1, car: 1, team: 1, top: 1 };
+  const REAR = w(.36, -.80, 1.16);
   const look = { yaw: 0, pitch: 0 };
   function camera() {
     const asp = cam.aspect;
     if (view === 'over' || view === 'top') { orbit.enabled = true; orbit.update(); if (cam.fov !== 34) { cam.fov = 34; cam.updateProjectionMatrix(); } }
     else { orbit.enabled = false; const f = asp < 1.2 ? 74 : 62; if (cam.fov !== f) { cam.fov = f; cam.updateProjectionMatrix(); } let pos, dir;
-      if (view === 'car') { pos = eye.clone(); dir = Math.PI / 4; }
+      if (view === 'car' || view === 'rear') { pos = (view === 'rear' ? REAR : eye).clone(); dir = Math.PI / 4; }
       else { const p = people[0]; const s = p ? p.s : { u: 0, v: -7, f: [0, 0] }; if (s.sit > .5) { pos = eye.clone(); dir = Math.PI / 4; } else { pos = w(s.u, s.v, 1.68); const d = s.move ? s.dir : [s.f[0] - s.u, s.f[1] - s.v]; dir = Math.atan2(-q * d[0] + q * d[1], q * d[0] + q * d[1]); if (S.sm === undefined || !S.playing) S.sm = dir; let dd = dir - S.sm; dd = Math.atan2(Math.sin(dd), Math.cos(dd)); S.sm += dd * .12; dir = S.sm; } }
-      const a = dir + look.yaw, b = look.pitch - (view === 'car' ? .03 : .05); cam.position.copy(pos); cam.lookAt(pos.x + Math.sin(a) * Math.cos(b), pos.y + Math.sin(b), pos.z - Math.cos(a) * Math.cos(b)); }
+      const a = dir + look.yaw, b = look.pitch - (view === 'car' ? .03 : view === 'rear' ? .13 : .05); cam.position.copy(pos); cam.lookAt(pos.x + Math.sin(a) * Math.cos(b), pos.y + Math.sin(b), pos.z - Math.cos(a) * Math.cos(b)); }
     // walls between the camera and the room turn to glass
     const o = cam.position, out = { N: o.z < -8.05, S: o.z > .05, W: o.x < -.05, E: o.x > 8.05 }; out.NE = out.N || out.E; out.NW = out.N || out.W; out.SE = out.S || out.E; out.D = out.S || out.W;
     for (const id in surf) { const g = out[id] ? .2 : 1, s = surf[id]; for (const m of s.mats) { m.opacity = g; m.transparent = g < 1; m.depthWrite = g === 1; } if (vig[id]) vig[id].m.userData.ghost = out[id] ? .3 : 1; }
   }
-  function setView(v) { view = v; look.yaw = look.pitch = 0; if (v === 'over') { const n = cam.aspect < 1.25 ? 1.12 : cam.aspect < 2.1 ? 1.03 : 1; cam.position.set(4 - 8 * n, 11.4 * n, -4 + 8.6 * n); orbit.target.set(4.1, .5, -4.1); } if (v === 'top') { cam.position.set(4, 17.5, -3.98); orbit.target.set(4, 0, -4); } dirty = true; }
+  function setView(v) { view = v; look.yaw = look.pitch = 0; if (v === 'over') { const n = cam.aspect < 1.25 ? 1.12 : cam.aspect < 2.1 ? 1.03 : 1; cam.position.set(4 - 8 * n, 11.4 * n, -4 + 8.6 * n); orbit.target.set(4.1, .5, -4.1); } if (v === 'top') { cam.position.set(4, 17.5, -3.98); orbit.target.set(4, 0, -4); } Play.view(); dirty = true; }
 
   function init(host, onload, onprog) {
     el = host; R = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.25; R.physicallyCorrectLights = false; R.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75)); host.prepend(R.domElement);
@@ -190,5 +190,5 @@ const Stage = !self.THREE ? { init(h, cb) { cb(new Error('3D')); }, update() {},
     }, e => onload && onload(e || new Error('load')));
   }
   function frame() { if (!R || (!dirty && !S.playing)) return; dirty = false; if (!ready) { R.render(scene, cam); return; } apply(); camera(); for (const id in vig) if (vig[id].on > 0) vig[id].m.material.opacity = vig[id].on * vig[id].m.userData.ghost; R.render(scene, cam); }
-  return { init, update, frame, setView, dist, touch: () => dirty = true, get view() { return view; }, get s() { return S; } };
+  return { init, update, frame, setView, dist, touch: () => dirty = true, get cam() { return cam; }, get R() { return R; }, get view() { return view; }, get s() { return S; } };
 })();

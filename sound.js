@@ -15,7 +15,7 @@ const Sound = (() => {
   const prep = abs => { let pl = 'out'; for (const e of abs) if (e.tr === 'visitors') { e.prev = pl; pl = e.p.place; } return abs; };
   function auto(e) { const n = e.name.toLowerCase(), l = e.p.look;
     if (e.tr === 'visitors') return !e.p.place || e.prev === e.p.place ? '' : e.p.place === 'car' || e.prev === 'car' ? 'cardoor' : 'steps';
-    if (e.tr === 'doors') return 'poddoor'; if (e.tr === 'radio') return 'radio'; if (e.tr === 'tablets') return 'ping';
+    if (e.tr === 'doors') return 'poddoor'; if (e.tr === 'radio') return 'radio'; if (e.tr === 'voices') return ''; if (e.tr === 'tablets') return /^nav/.test(e.p.ui) || e.p.ui === 'scene' ? '' : 'ping';
     if (e.tr === 'projection') return SCENE_SND[l] ? SCENE_SND[l] : l === 'crowd' ? 'crowd' : l === 'door' || l === 'window' ? 'voices' : '';
     if (/roller/.test(n)) return 'roller'; if (/doorbell|buzz/.test(n)) return 'buzz'; if (e.tr === 'light') return l === 'siren' ? 'siren' : l === 'interior' ? '' : 'lamp';
     if (/garage/.test(n)) return 'garage'; if (/crowd|score at/.test(n)) return 'score'; if (/comes down|quiet|calm|cruis/.test(n)) return 'calm'; if (/engine|siren|car|drive/.test(n)) return 'drive'; if (/street|voices|city/.test(n)) return 'street'; return 'score'; }
