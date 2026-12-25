@@ -84,7 +84,13 @@ const Mood = (() => {
   // Is there room to stand here, outside?
   function free(x, z) { if (Math.hypot(x - 4, z + 4) > 17) return false; for (const o of foot) { let a = false, near = 9; o.forEach(([x1, z1], i) => { const [x2, z2] = o[(i + 1) % o.length]; if (z1 > z !== z2 > z && x < (x2 - x1) * (z - z1) / (z2 - z1) + x1) a = !a; const l = (x2 - x1) ** 2 + (z2 - z1) ** 2 || 1, t = clamp(((x - x1) * (x2 - x1) + (z - z1) * (z2 - z1)) / l); near = Math.min(near, Math.hypot(x - x1 - (x2 - x1) * t, z - z1 - (z2 - z1) * t)); }); if (a || near < .3) return false; } return true; }
 
-  let scn; function init(scene, SPOTS) { scn = scene; outside(scene); tex = POSE.map(paint); for (const id in SPOTS) scene.add(beam(id, ...SPOTS[id]));
+  // ---- the sticker on the floor: one line along all the walls, D metres in. It takes the light of the floor and never changes. Cars and people stand on top of it.
+  const line = { d: 1.5, mesh: null, set(d) { line.d = d; if (line.mesh) { line.mesh.geometry.dispose(); line.mesh.geometry = tape(d); } }, wall: (x, z) => Math.min(x, -z, 8 - x, 8 + z, (x - z - 1.5) / Math.SQRT2) };
+  function tape(D) { const k = 1.5 + D * (Math.SQRT2 - 1), V = [[D, -k], [D, D - 8], [8 - D, D - 8], [8 - D, -D], [k, -D]], r = .45, pts = []; // the short side runs along the doors
+    V.forEach((v, i) => { const a = V[(i + 4) % 5], b = V[(i + 1) % 5], u = (p, q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; }, e = u(a, v), f = u(v, b), h = Math.acos(e[0] * f[0] + e[1] * f[1]), sg = Math.sign(e[0] * f[1] - e[1] * f[0]), T = r * Math.tan(h / 2), s0 = [v[0] - e[0] * T, v[1] - e[1] * T], c = [s0[0] - e[1] * r * sg, s0[1] + e[0] * r * sg], a0 = Math.atan2(s0[1] - c[1], s0[0] - c[0]); for (let j = 0; j <= 10; j++) { const w = a0 + sg * h * j / 10; pts.push([c[0] + r * Math.cos(w), c[1] + r * Math.sin(w), Math.cos(w), Math.sin(w)]); } });
+    const pos = [], nor = [], n = pts.length, P = (p, o) => [p[0] + p[2] * o, .006, p[1] + p[3] * o]; for (let i = 0; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n]; pos.push(...P(p, -.04), ...P(q, .04), ...P(p, .04), ...P(p, -.04), ...P(q, -.04), ...P(q, .04)); for (let j = 0; j < 6; j++) nor.push(0, 1, 0); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); return g; }
+  let scn; function init(scene, SPOTS) { scn = scene; outside(scene); line.mesh = new THREE.Mesh(tape(line.d), floorMat(new THREE.MeshLambertMaterial({ color: '#f2eee2', side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))); scene.add(line.mesh); tex = POSE.map(paint); for (const id in SPOTS) scene.add(beam(id, ...SPOTS[id]));
     for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshBasicMaterial({ map: tex[0], transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })); m.visible = false; m.renderOrder = 2; scene.add(m); men.push(m); } }
 
   // ---- own pictures, one per wall. Shown exactly as painted: black is no light, no tone mapping.
@@ -125,5 +131,5 @@ const Mood = (() => {
     if (door > .01 || o.out > .01) { lights.spill.color.setRGB(.82, .92, 1); lights.spill.intensity = Math.max(door, o.out * .8) * 1.7; lights.spill.position.copy(w(0, -7.3, 2.7)); }
     hall.visible = o.hall; solid.visible = o.hall || o.over; if (o.xr) outside.floor.visible = outside.line.visible = o.hall; return flash; }
   const light = (id, k) => { const b = beams[id]; if (!b) return; b.visible = k > .01; b.material.uniforms.k.value = k; };
-  return { GLSL, U, LEN, PATH, strip, show, init, step, light, floorMat, outMat, MANY, RED, level, plan, free };
+  return { line, GLSL, U, LEN, PATH, strip, show, init, step, light, floorMat, outMat, MANY, RED, level, plan, free };
 })();
