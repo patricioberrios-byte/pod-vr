@@ -110,12 +110,13 @@ const Talk = (() => {
   function listen(dt) { if (mic.an) { mic.an.getFloatTimeDomainData(mic.b); let s = 0; for (const x of mic.b) s += x * x; mic.db = Math.max(-90, 10 * Math.log10(s / mic.b.length + 1e-9)); if (mic.db < mic.floor) mic.floor += (mic.db - mic.floor) * Math.min(1, dt * 5); else mic.floor += dt * (mic.on ? .2 : 1.5); mic.floor = clamp(mic.floor, -75, -30); mic.thr = Math.max(-58, mic.floor + { low: 17, normal: 12, high: 8 }[sens]) + (c < end || c < rd.end ? 8 : 0); } // he comes out of the headset's speakers, so listen less sharply while he talks
     const loud = keys.Space || mic.an && mic.db > mic.thr; if (loud) { mic.up += dt; mic.gap = 0; } else { mic.gap += dt; if (mic.gap > .15) mic.up = 0; } if (mic.up > .16) mic.on = true; if (mic.gap > .6) mic.on = false; mic.loud = loud; if (rd.on) { mic.on = false; mic.up = 0; } mic.len = mic.on ? mic.len + dt : 0; mic.voc = mic.on || mic.up ? (mic.voc || 0) + (loud ? dt : 0) : 0; }
 
-  // ---- hands: one hand out is authority, anything else is understanding. Lengths scale with how tall someone is.
+  // ---- hands: an arm out, forward or to the side, one or both, is authority. Anything else is understanding. Lengths scale with how tall someone is.
   const keys = {}; addEventListener('keydown', e => { if (on && /^(KeyF|KeyR|Space)$/.test(e.code)) { keys[e.code] = 1; e.preventDefault(); } }); addEventListener('keyup', e => { delete keys[e.code]; });
-  const hand = [null, null];
-  function hands() { if (!inVR) return keys.KeyF ? 'out' : 'idle'; if (panel.visible) return 'idle'; const l = local(), y = l.p.y, k = y < .6 ? 1 : clamp(y / 1.6, .72, 1.12); hand[0] = hand[1] = null;
-    for (let i = 0; i < 2; i++) { const s = R.xr.getController(i).userData.src, g = R.xr.getControllerGrip(i), wr = s && s.hand && R.xr.getHand(i).joints?.wrist, o = wr || (g.visible ? g : R.xr.getController(i)); if (!s || !R.xr.getController(i).visible) continue; const dx = o.position.x - l.p.x, dz = o.position.z - l.p.z, reach = Math.hypot(dx, dz) / k, up = (o.position.y - y) / k, w = st === 'out'; hand[i] = { reach, up, bare: !!s.hand, ext: reach > (w ? .38 : .45) && up > (w ? -.5 : -.43) && up < .45 }; } // once it's out it may sag a bit
-    const [a, b] = hand; return !!(a && a.ext) !== !!(b && b.ext) ? 'out' : 'idle'; } // exactly one hand: both hands forward counts as understanding
+  const hand = [null, null], lost = [0, 0]; // lost: when an arm that was out went out of sight
+  function hands() { if (!inVR) return keys.KeyF ? 'out' : 'idle'; if (panel.visible) return 'idle'; const l = local(), y = l.p.y, k = y < .6 ? 1 : clamp(y / 1.6, .72, 1.12); const now = performance.now(), was = hand.slice(); hand[0] = hand[1] = null;
+    for (let i = 0; i < 2; i++) { const s = R.xr.getController(i).userData.src, g = R.xr.getControllerGrip(i), wr = s && s.hand && R.xr.getHand(i).joints?.wrist, o = wr || (g.visible ? g : R.xr.getController(i)); if (!s || !R.xr.getController(i).visible) { if (was[i]?.ext) { if (!was[i].gone) lost[i] = now; if (now - lost[i] < 2000) hand[i] = { ...was[i], gone: true }; } continue; } // pointing sideways can take a bare hand out of view of the headset: keep it for 2 s
+      const dx = o.position.x - l.p.x, dz = o.position.z - l.p.z, reach = Math.hypot(dx, dz) / k, up = (o.position.y - y) / k, w = st === 'out'; hand[i] = { reach, up, bare: !!s.hand, ext: reach > (w ? .38 : .45) && up > (w ? -.5 : -.43) && up < .45 }; } // once it's out it may sag a bit
+    return hand.some(h => h?.ext) ? 'out' : 'idle'; }
 
   // ---- what he does
   const pick = k => { n[k] = n[k] || 0; return L[k][n[k]++ % L[k].length]; };
@@ -155,7 +156,7 @@ const Talk = (() => {
 
   // ---- the readings beside him: what the system sees
   function read() { if (!hud) return; hud.visible = on && show; if (!hud.visible) return; const u = hud.userData, g = u.g, W = u.W, H = u.H; g.clearRect(0, 0, W, H); g.fillStyle = 'rgba(9,14,20,.9)'; rr(g, 0, 0, W, H, 30); const tx = (s, x, y, z = 34, col = '#eaf1f5', al = 'left') => { g.font = `500 ${z}px Outfit,system-ui,sans-serif`; g.fillStyle = col; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(s, x, y); }, dim = '#a9bcc7';
-    tx('Hands', 36, 50, 34, dim); tx(st === 'out' ? 'Hand out: authority' : 'Anything else: understanding', 230, 50, 36, st === 'out' ? '#ffb39c' : '#9ff0cd');
+    tx('Hands', 36, 50, 34, dim); tx(st === 'out' ? 'Arm out: authority' : 'Anything else: understanding', 230, 50, 36, st === 'out' ? '#ffb39c' : '#9ff0cd');
     tx('Voice', 36, 112, 34, dim); tx(mic.err && !keys.Space ? mic.err : mic.on ? 'Talking' : 'Quiet', 230, 112, 38, mic.on ? '#ffe08a' : '#eaf1f5'); if (mic.an) { const q = x => clamp((x + 75) / 60, 0, 1) * 250; g.fillStyle = '#28404e'; g.fillRect(490, 100, 250, 24); g.fillStyle = mic.on ? '#ffe08a' : '#7f98a6'; g.fillRect(490, 100, q(mic.db), 24); g.fillStyle = '#fff'; g.fillRect(488 + q(mic.thr), 94, 4, 36); }
     tx('Timer', 36, 174, 34, dim); g.fillStyle = '#28404e'; g.fillRect(230, 162, 510, 24); g.fillStyle = firm ? '#ffb39c' : '#9ff0cd'; if (run || due) g.fillRect(230, 162, 510 * Math.min(1, held / hold), 24); else tx('talk to start it', 485, 174, 24, dim, 'center');
     tx('Radio', 36, 236, 34, dim); tx(rd.on ? 'On air' : rd.open ? 'She\u2019s asking: ' + (!inVR ? 'hold R' : hand.some(h => h?.bare) ? 'hold a right pinch' : 'hold A or X') : rd.note || 'Quiet', 230, 236, 34, rd.on ? '#ff8f7a' : rd.open ? '#ffe08a' : '#eaf1f5'); if (rd.asked && !rd.open && !rd.on) tx(`${rd.got} of ${rd.asked} answered`, 740, 236, 30, dim, 'right');
